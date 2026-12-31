@@ -43,9 +43,13 @@ class MyHandler(SimpleHTTPRequestHandler):
         if (self.path.startswith('/wmts/')):
             real_path = os.path.normpath(CACHE_DIR + self.path)
 
-            if (os.path.isfile(real_path)):
+            if not real_path.startswith(CACHE_DIR + os.sep):
+                self.send_error(404)
+
+            elif (self.cache and os.path.isfile(real_path)):
             # file exists: serve from cache
-                super().do_GET()
+                with open(real_path, "rb") as fh:
+                    send_response(fh.read(), mimetype="image/png")
 
             else:
             # file does not exist: calculate

@@ -48,3 +48,13 @@ def test_other_files_are_not_served(serve, method, path):
 
 def test_directories_are_not_listed(serve):
     assert serve()('/assets/')[0].status == 403
+
+
+def test_cached_tile_is_served_again(serve, tmp_path, monkeypatch):
+    monkeypatch.setattr(websrv, 'CACHE_DIR', str(tmp_path))
+    request = serve(cache=True)
+    first = request('/wmts/mandelbrot/default/0/4/4.png')
+    second = request('/wmts/mandelbrot/default/0/4/4.png')
+    assert (first[0].status, second[0].status) == (200, 200)
+    assert first[1] == second[1]
+    assert len(list(tmp_path.rglob('*.png'))) == 1
