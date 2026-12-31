@@ -1,7 +1,15 @@
+import logging
+import os
 import threading
 
-import pyopencl as cl
 import numpy as np
+
+try:
+    import pyopencl as cl
+except ImportError:
+    cl = None
+
+logger = logging.getLogger(__name__)
 
 # credits to opencl examples https://github.com/inducer/pyopencl/tree/master/examples/demo_mandelbrot.py#L38-L75
 # build options: JULIA (0 or 1) and SQUARINGS (exponent is 2 ** SQUARINGS)
@@ -44,15 +52,32 @@ __kernel void escape_time(__global double2 const *q, __global uint *output,
 """
 
 
+def create_context():
+    """Create a context on a device which supports double precision."""
+    if cl is None:
+        raise RuntimeError("pyopencl is not installed")
+    if "PYOPENCL_CTX" in os.environ:
+        ctx = cl.create_some_context(interactive=False)
+        if not all(d.double_fp_config for d in ctx.devices):
+            raise RuntimeError("the device chosen by PYOPENCL_CTX has no double precision")
+        return ctx
+    devices = [d for p in cl.get_platforms() for d in p.get_devices() if d.double_fp_config]
+    if not devices:
+        raise RuntimeError("no OpenCL device with double precision found")
+    # prefer graphics cards
+    devices.sort(key=lambda d: not d.type & cl.device_type.GPU)
+    return cl.Context(devices[:1])
+
+
 class OpenCL(object):
     """OpenCL context, queue and compiled programs. Creating them is slow, so do it once."""
     def __init__(self):
-        self.ctx = cl.create_some_context(interactive=False)
+        self.ctx = create_context()
         self.queue = cl.CommandQueue(self.ctx)
         self.programs = {}
         self.lock = threading.Lock()
 
-    def get_kernel(self, options: tuple) -> cl.Kernel:
+    def get_kernel(self, options: tuple):
         with self.lock:
             if options not in self.programs:
                 self.programs[options] = cl.Program(self.ctx, KERNEL).build(list(options))
@@ -70,6 +95,27 @@ def get_opencl() -> OpenCL:
         if _opencl is None:
             _opencl = OpenCL()
         return _opencl
+
+
+_backend = None
+
+
+def get_backend() -> str:
+    """Return the backend set by FRAKTAL_BACKEND: opencl, numpy or auto (default)."""
+    global _backend
+    if _backend is None:
+        backend = os.environ.get("FRAKTAL_BACKEND", "auto").lower()
+        if backend not in ("auto", "opencl", "numpy"):
+            raise ValueError("FRAKTAL_BACKEND has to be opencl, numpy or auto")
+        if backend == "auto":
+            try:
+                get_opencl()
+                backend = "opencl"
+            except Exception as error:
+                logger.warning("OpenCL is not available, use slower NumPy instead: %s", error)
+                backend = "numpy"
+        _backend = backend
+    return _backend
 
 
 class Mandelbrot(object):
@@ -124,8 +170,10 @@ class Mandelbrot(object):
                         break
         return T
 
-    #calc_fractal = calc_fractal_numpy
-    calc_fractal = calc_fractal_opencl
+    def calc_fractal(self, q: np.ndarray) -> np.ndarray:
+        if get_backend() == "opencl":
+            return self.calc_fractal_opencl(q)
+        return self.calc_fractal_numpy(q)
 
 
 class Julia(Mandelbrot):

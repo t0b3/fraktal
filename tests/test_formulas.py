@@ -3,7 +3,16 @@ from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 import pytest
 
+from fraktal.functions import Fractal
 from fraktal.functions.Fractal import formulas
+
+try:
+    Fractal.get_opencl()
+    HAS_OPENCL = True
+except Exception:
+    HAS_OPENCL = False
+
+needs_opencl = pytest.mark.skipif(not HAS_OPENCL, reason="needs an OpenCL device")
 
 
 def plane(size: int = 120) -> np.ndarray:
@@ -25,7 +34,8 @@ def reference(fractal: str, q: complex, iterate_max: int) -> int:
     return iterate_max - 1
 
 
-@pytest.mark.parametrize('method', ['calc_fractal_opencl', 'calc_fractal_numpy'])
+@pytest.mark.parametrize('method', [
+    pytest.param('calc_fractal_opencl', marks=needs_opencl), 'calc_fractal_numpy'])
 @pytest.mark.parametrize('fractal', list(formulas))
 def test_escape_time(fractal, method):
     q = plane(40)
@@ -37,6 +47,7 @@ def test_escape_time(fractal, method):
     assert np.array_equal(q, before)
 
 
+@needs_opencl
 @pytest.mark.parametrize('fractal', list(formulas))
 def test_implementations_agree(fractal):
     f = formulas[fractal](500)
@@ -44,6 +55,7 @@ def test_implementations_agree(fractal):
     assert different.mean() < 0.01
 
 
+@needs_opencl
 def test_threads_do_not_mix_up_arguments():
     constants = [complex(-0.8, i / 40) for i in range(16)]
 
@@ -55,3 +67,22 @@ def test_threads_do_not_mix_up_arguments():
         for _ in range(5):
             for a, b in zip(expected, pool.map(render, constants)):
                 assert np.array_equal(a, b)
+
+
+def test_fallback_to_numpy(monkeypatch):
+    monkeypatch.delenv('FRAKTAL_BACKEND', raising=False)
+    monkeypatch.setattr(Fractal, 'cl', None)
+    monkeypatch.setattr(Fractal, '_opencl', None)
+    monkeypatch.setattr(Fractal, '_backend', None)
+    assert Fractal.get_backend() == 'numpy'
+    assert formulas["mandelbrot"](10).calc_fractal(np.zeros(4, np.complex128)).tolist() == [9] * 4
+
+
+def test_backend_is_configurable(monkeypatch):
+    monkeypatch.setattr(Fractal, '_backend', None)
+    monkeypatch.setenv('FRAKTAL_BACKEND', 'numpy')
+    assert Fractal.get_backend() == 'numpy'
+    monkeypatch.setattr(Fractal, '_backend', None)
+    monkeypatch.setenv('FRAKTAL_BACKEND', 'nope')
+    with pytest.raises(ValueError):
+        Fractal.get_backend()
