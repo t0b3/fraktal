@@ -30,8 +30,10 @@ var qrcode = new QRCode("qrcode");
 function initialize() {
     readURL();
     initializeMap();
-    handleLayerRowClicked(null, mapLayer);
-    handleStyleRowClicked(null, mapStyle);
+    markActiveRows();
+    // complete the address without a new history entry
+    updateURL(true);
+    window.addEventListener("popstate", restoreURL);
 
     const modal = document.getElementById("modal");
     document.getElementById("share-mailto").addEventListener("click", ()=>{open("mailto:?subject=Fraktal&body="+encodeURIComponent(location.href))});
@@ -238,7 +240,7 @@ function initializeMap() {
     if (FORMULAS_WITH_CONSTANT.includes(mapLayer)) {
       wmtsLayer.setSource(createSource());
     }
-    pushURL();
+    updateURL();
   });
 
 /*
@@ -251,7 +253,7 @@ function initializeMap() {
 */
 
   map.on("moveend", function(event) {
-    pushURL();
+    updateURL();
   });
 }
 
@@ -269,14 +271,14 @@ function handleLayerRowClicked(event, layerId) {
   mapLayer = layerId;
   markActiveRows();
   wmtsLayer.setSource(createSource());
-  pushURL();
+  updateURL();
 }
 
 function handleStyleRowClicked(event, styleId) {
   mapStyle = styleId;
   markActiveRows();
   wmtsLayer.setSource(createSource());
-  pushURL();
+  updateURL();
 }
 
 
@@ -311,6 +313,14 @@ function handleStylesTitleClick() {
  */
 function readURL() {
   const searchParams = new URLSearchParams(location.search);
+
+  mapX = CENTER_X;
+  mapY = CENTER_Y;
+  mapZoom = INITIAL_ZOOM;
+  mapCX = undefined;
+  mapCY = undefined;
+  mapLayer = "mandelbrot";
+  mapStyle = "default";
 
   if (searchParams.has("x")) {
     const x = parseFloat(searchParams.get("x"));
@@ -360,18 +370,29 @@ function readURL() {
       mapStyle = style;
     }
   }
+}
 
-  if (map && map.getView()) {
-    const view = map.getView();
-    view.setCenter([mapX, mapY]);
-    view.setZoom(mapZoom);
-  }
+/**
+ * Show the view of the current URL, i.e. after the back or forward button was used
+ */
+function restoreURL() {
+  readURL();
+  markActiveRows();
+  wmtsLayer.setSource(createSource());
+
+  const view = map.getView();
+  view.cancelAnimations();
+  // setting the zoom may move the center, so keep the values of the URL
+  const center = [mapX, mapY];
+  view.setZoom(mapZoom);
+  view.setCenter(center);
 }
 
 /**
  * Generate the URL search params for the current view and push it to the window history
+ * @param {boolean} replace replace the current history entry instead of adding a new one
  */
-function pushURL() {
+function updateURL(replace = false) {
   const baseUrl = location.protocol + "//" + location.host + location.pathname;
 
   const searchParams = new URLSearchParams();
@@ -396,7 +417,15 @@ function pushURL() {
 
   const url = baseUrl + "?" + searchParams.toString();
 
-  window.history.pushState({}, window.title, url);
+  // nothing changed, i.e. the view was restored from the history
+  if (url === location.href) {
+    return;
+  }
+  if (replace) {
+    window.history.replaceState({}, "", url);
+  } else {
+    window.history.pushState({}, "", url);
+  }
 }
 
 initialize();
