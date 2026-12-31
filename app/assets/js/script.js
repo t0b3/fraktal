@@ -171,7 +171,7 @@ function createSource() {
     style: mapStyle,
     dimensions: hasConstant ? {'CX': mapCX, 'CY': mapCY} : {},
     format: 'image/png',
-    attributions: '<a target="new" href="/about/">fraktal</a>',
+    attributions: '<a target="new" href="https://github.com/t0b3/fraktal">fraktal</a>',
     requestEncoding: "REST"
   });
 }
