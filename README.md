@@ -91,8 +91,14 @@ if neither the browser of Playwright nor Chrome is installed.
 - `appsrv.py`: web server, `app/`: viewer
 
 `app/assets/js/ol.js` is the unmodified file `dist/ol.js` of the npm package
-`ol@10.0.0`. `script.js` overrides the private method `updateElement_` of its scale
-line at runtime, so check the scale after an update.
+`ol@10.11.0`, `app/assets/css/ol.css` is its minified `ol.css`. To update them:
+
+    npm pack ol@latest && tar xzf ol-*.tgz
+    cp package/dist/ol.js app/assets/js/ol.js
+    npx esbuild package/ol.css --minify --outfile=app/assets/css/ol.css --allow-overwrite
+
+`script.js` overrides the private method `updateElement_` of the scale line at
+runtime, so check the scale after an update.
 
 ## License
 
