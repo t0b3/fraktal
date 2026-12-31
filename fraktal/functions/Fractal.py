@@ -1,7 +1,53 @@
 import pyopencl as cl
 import numpy as np
 
+# credits to opencl examples https://github.com/inducer/pyopencl/tree/master/examples/demo_mandelbrot.py#L38-L75
+# build options: JULIA (0 or 1) and SQUARINGS (exponent is 2 ** SQUARINGS)
+KERNEL = """//CL//
+#pragma OPENCL EXTENSION cl_khr_fp64 : enable
+
+__kernel void escape_time(__global double2 const *q, __global uint *output,
+                          uint const maxiter, double2 const constant_c)
+{
+    int gid = get_global_id(0);
+#if JULIA
+    double real = q[gid].x;
+    double imag = q[gid].y;
+    double2 const c = constant_c;
+#else
+    double real = 0;
+    double imag = 0;
+    double2 const c = q[gid];
+#endif
+    double nreal;
+
+    output[gid] = maxiter-1;
+
+    for (uint curiter = 0; curiter < maxiter; curiter++) {
+        for (int i = 1; i < SQUARINGS; i++) {
+            nreal = real*real - imag*imag;
+            imag = 2*real*imag;
+            real = nreal;
+        }
+        nreal = real*real - imag*imag + c.x;
+        imag = 2*real*imag + c.y;
+        real = nreal;
+
+        if (real*real + imag*imag >= 4.0) {
+            output[gid] = curiter;
+            break;
+        }
+    }
+}
+"""
+
+
 class Mandelbrot(object):
+    # exponent of the formula is 2 ** squarings
+    squarings = 1
+    julia = False
+    c = 0j
+
     def __init__(self, iterate_max: int = 100):
         self.iterate_max = iterate_max
 
@@ -10,11 +56,9 @@ class Mandelbrot(object):
             "iterate_max": self.iterate_max,
         }
 
-
-    # return mandelbrot set i.e. depth values as matrix
-    '''opencl implementation'''
-    # credits to opencl examples https://github.com/inducer/pyopencl/tree/master/examples/demo_mandelbrot.py#L38-L75
+    # return fractal i.e. depth values as matrix
     def calc_fractal_opencl(self, q: np.ndarray) -> np.ndarray:
+        """opencl implementation"""
         ctx = cl.create_some_context()
         queue = cl.CommandQueue(ctx)
         output = np.empty(q.shape, dtype=np.uint32)
@@ -22,114 +66,46 @@ class Mandelbrot(object):
         q_opencl = cl.Buffer(ctx, mf.READ_ONLY | mf.COPY_HOST_PTR, hostbuf=q)
         output_opencl = cl.Buffer(ctx, mf.WRITE_ONLY, output.nbytes)
 
-        prg = cl.Program(ctx, """//CL//
-        #pragma OPENCL EXTENSION cl_khr_byte_addressable_store : enable
-        #pragma OPENCL EXTENSION cl_khr_fp64 : enable
-        __kernel void mandelbrot(__global double2 const *q,
-                         __global uint *output, uint const maxiter)
-        {
-            int gid = get_global_id(0);
-            double nreal, real = 0;
-            double imag = 0;
-        
-            output[gid] = maxiter-1;
-        
-            for(int curiter = 0; curiter < maxiter; curiter++) {
-                nreal = real*real - imag*imag + q[gid].x;
-                imag = 2* real*imag + q[gid].y;
-                real = nreal;
-        
-                if (real*real + imag*imag >= 4.0f) {
-                     output[gid] = curiter;
-                     break;
-                }
-            }
-          
-        }
-        """).build()
+        options = ["-DJULIA=%d" % self.julia, "-DSQUARINGS=%d" % self.squarings]
+        prg = cl.Program(ctx, KERNEL).build(options)
 
-        prg.mandelbrot(queue, output.shape, None, q_opencl,
-                       output_opencl, np.uint32(self.iterate_max))
+        prg.escape_time(queue, output.shape, None, q_opencl, output_opencl,
+                        np.uint32(self.iterate_max), np.complex128(self.c))
         cl.enqueue_copy(queue, output, output_opencl).wait()
         return output
 
-    # return mandelbrot set i.e. depth values as matrix
-    '''numpy implementation'''
+    # return fractal i.e. depth values as matrix
     def calc_fractal_numpy(self, q: np.ndarray) -> np.ndarray:
-        # init helper matrices
-        Z = np.zeros_like(q, np.complex128)
-        T = np.zeros(q.shape, np.uint32)
-        # calculate fractal image values
-        for k in range(self.iterate_max):
-            M = abs(Z) < 2
-            Z[M] = Z[M] ** 2 + q[M]
-            T[M] = k
+        """numpy implementation"""
+        T = np.full(q.shape, self.iterate_max - 1, np.uint32)
+        # calculate only the points which have not escaped yet
+        index = np.arange(q.size)
+        Z = q.copy() if self.julia else np.zeros_like(q)
+        C = np.full_like(q, self.c) if self.julia else q
+        # points far outside may overflow, they count as escaped
+        with np.errstate(over='ignore', invalid='ignore'):
+            for k in range(self.iterate_max):
+                for _ in range(self.squarings):
+                    Z = Z * Z
+                Z = Z + C
+                inside = Z.real * Z.real + Z.imag * Z.imag < 4
+                if not inside.all():
+                    T[index[~inside]] = k
+                    index, Z, C = index[inside], Z[inside], C[inside]
+                    if not index.size:
+                        break
         return T
 
     #calc_fractal = calc_fractal_numpy
     calc_fractal = calc_fractal_opencl
 
+
 class Julia(Mandelbrot):
+    julia = True
+
     def __init__(self, iterate_max: int = 100, c: complex = -0.8+0.155j):
         super().__init__(iterate_max)
         self.c = c
-
-    # return julia set i.e. depth values as matrix
-    '''opencl implementation'''
-    def calc_fractal_opencl(self, q: np.ndarray) -> np.ndarray:
-        ctx = cl.create_some_context()
-        queue = cl.CommandQueue(ctx)
-        output = np.empty(q.shape, dtype=np.uint32)
-        mf = cl.mem_flags
-        q_opencl = cl.Buffer(ctx, mf.READ_ONLY | mf.COPY_HOST_PTR, hostbuf=q)
-        output_opencl = cl.Buffer(ctx, mf.WRITE_ONLY, output.nbytes)
-
-        prg = cl.Program(ctx, """//CL//
-        #pragma OPENCL EXTENSION cl_khr_byte_addressable_store : enable
-        #pragma OPENCL EXTENSION cl_khr_fp64 : enable
-        __kernel void julia(__global double2 const *q,
-                         __global uint *output, uint const maxiter, double2 const c)
-        {
-            int gid = get_global_id(0);
-            double nreal, real = q[gid].x;
-            double imag = q[gid].y;
-
-            output[gid] = maxiter-1;
-
-            for(int curiter = 0; curiter < maxiter; curiter++) {
-                nreal = real*real - imag*imag + c.x;
-                imag = 2* real*imag + c.y;
-                real = nreal;
-
-                if (real*real + imag*imag >= 4.0f) {
-                     output[gid] = curiter;
-                     break;
-                }
-            }
-
-        }
-        """).build()
-
-        prg.julia(queue, output.shape, None, q_opencl,
-                  output_opencl, np.uint32(self.iterate_max), np.complex128(self.c))
-        cl.enqueue_copy(queue, output, output_opencl).wait()
-        return output
-
-    # return julia set i.e. depth values as matrix
-    '''numpy implementation'''
-    def calc_fractal_numpy(self, Z: np.ndarray) -> np.ndarray:
-        # init helper matrices
-        T = np.zeros(Z.shape, np.uint32)
-        c = np.complex128(self.c)
-        # calculate fractal image values
-        for k in range(self.iterate_max):
-            M = abs(Z) < 2
-            Z[M] = Z[M] ** 2 + c
-            T[M] = k
-        return T
-
-    #calc_fractal = calc_fractal_numpy
-    calc_fractal = calc_fractal_opencl
 
     def get_parameters(self) -> dict:
         d = super().get_parameters()
@@ -138,129 +114,11 @@ class Julia(Mandelbrot):
 
 
 class Mandelbrot4(Mandelbrot):
-    # return mandelbrot set i.e. depth values as matrix
-    '''opencl implementation'''
-    def calc_fractal_opencl(self, q: np.ndarray) -> np.ndarray:
-        ctx = cl.create_some_context()
-        queue = cl.CommandQueue(ctx)
-        output = np.empty(q.shape, dtype=np.uint32)
-        mf = cl.mem_flags
-        q_opencl = cl.Buffer(ctx, mf.READ_ONLY | mf.COPY_HOST_PTR, hostbuf=q)
-        output_opencl = cl.Buffer(ctx, mf.WRITE_ONLY, output.nbytes)
-
-        prg = cl.Program(ctx, """//CL//
-        #pragma OPENCL EXTENSION cl_khr_byte_addressable_store : enable
-        #pragma OPENCL EXTENSION cl_khr_fp64 : enable
-        __kernel void mandelbrot(__global double2 const *q,
-                         __global uint *output, uint const maxiter)
-        {
-            int gid = get_global_id(0);
-            double nreal, real = 0;
-            double imag = 0;
-
-            output[gid] = maxiter-1;
-
-            for(int curiter = 0; curiter < maxiter; curiter++) {
-                nreal = real*real - imag*imag;
-                imag = 2* real*imag;
-                real = nreal;
-                nreal = real*real - imag*imag + q[gid].x;
-                imag = 2* real*imag + q[gid].y;
-                real = nreal;
-
-                if (real*real + imag*imag >= 4.0f) {
-                     output[gid] = curiter;
-                     break;
-                }
-            }
-
-        }
-        """).build()
-
-        prg.mandelbrot(queue, output.shape, None, q_opencl,
-                       output_opencl, np.uint32(self.iterate_max))
-        cl.enqueue_copy(queue, output, output_opencl).wait()
-        return output
-
-    # return mandelbrot set i.e. depth values as matrix
-    '''numpy implementation'''
-
-    def calc_fractal_numpy(self, q: np.ndarray) -> np.ndarray:
-        # init helper matrices
-        Z = np.zeros_like(q, np.complex128)
-        T = np.zeros(q.shape, np.uint32)
-        # calculate fractal image values
-        for k in range(self.iterate_max):
-            M = abs(Z) < 2
-            Z[M] = Z[M] ** 4 + q[M]
-            T[M] = k
-        return T
-
-    # calc_fractal = calc_fractal_numpy
-    calc_fractal = calc_fractal_opencl
+    squarings = 2
 
 
 class Julia4(Julia):
-    # return julia set i.e. depth values as matrix
-    '''opencl implementation'''
-    def calc_fractal_opencl(self, q: np.ndarray) -> np.ndarray:
-        ctx = cl.create_some_context()
-        queue = cl.CommandQueue(ctx)
-        output = np.empty(q.shape, dtype=np.uint32)
-        mf = cl.mem_flags
-        q_opencl = cl.Buffer(ctx, mf.READ_ONLY | mf.COPY_HOST_PTR, hostbuf=q)
-        output_opencl = cl.Buffer(ctx, mf.WRITE_ONLY, output.nbytes)
-
-        prg = cl.Program(ctx, """//CL//
-        #pragma OPENCL EXTENSION cl_khr_byte_addressable_store : enable
-        #pragma OPENCL EXTENSION cl_khr_fp64 : enable
-        __kernel void julia(__global double2 const *q,
-                         __global uint *output, uint const maxiter, double2 const c)
-        {
-            int gid = get_global_id(0);
-            double nreal, real = q[gid].x;
-            double imag = q[gid].y;
-
-            output[gid] = maxiter-1;
-
-            for(int curiter = 0; curiter < maxiter; curiter++) {
-                nreal = real*real - imag*imag;
-                imag = 2* real*imag;
-                real = nreal;
-                nreal = real*real - imag*imag + c.x;
-                imag = 2* real*imag + c.y;
-                real = nreal;
-
-                if (real*real + imag*imag >= 4.0f) {
-                     output[gid] = curiter;
-                     break;
-                }
-            }
-
-        }
-        """).build()
-
-        prg.julia(queue, output.shape, None, q_opencl,
-                  output_opencl, np.uint32(self.iterate_max), np.complex128(self.c))
-        cl.enqueue_copy(queue, output, output_opencl).wait()
-        return output
-
-    # return julia set i.e. depth values as matrix
-    '''numpy implementation'''
-    def calc_fractal_numpy(self, Z: np.ndarray) -> np.ndarray:
-        # init helper matrices
-        T = np.zeros(Z.shape, np.uint32)
-        c = np.complex128(self.c)
-        # calculate fractal image values
-        for k in range(self.iterate_max):
-            M = abs(Z) < 2
-            Z[M] = Z[M] ** 4 + c
-            T[M] = k
-        return T
-
-    # calc_fractal = calc_fractal_numpy
-    calc_fractal = calc_fractal_opencl
-
+    squarings = 2
 
 
 formulas = {"mandelbrot": Mandelbrot,
