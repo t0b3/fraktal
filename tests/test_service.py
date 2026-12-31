@@ -39,6 +39,12 @@ def test_invalid_tiles(client, path, status):
     assert client.get('/wmts/' + path).status_code == status
 
 
+@pytest.mark.parametrize('path, status', [('/', 200), ('/assets/js/script.js', 200),
+                                          ('/assets/../../appsrv.py', 404), ('/appsrv.py', 404)])
+def test_static_files(client, path, status):
+    assert client.get(path).status_code == status
+
+
 def test_zoom_limit(client):
     assert client.get('/wmts/mandelbrot/default/40/0/0.png').status_code == 200
     assert client.get('/wmts/mandelbrot/default/41/0/0.png').status_code == 404
