@@ -255,14 +255,26 @@ function initializeMap() {
   });
 }
 
+// highlight the current formula and style
+function markActiveRows() {
+  document.querySelectorAll("[data-formula]").forEach(row => {
+    row.classList.toggle("active", row.dataset.formula === mapLayer);
+  });
+  document.querySelectorAll("[data-style]").forEach(row => {
+    row.classList.toggle("active", row.dataset.style === mapStyle);
+  });
+}
+
 function handleLayerRowClicked(event, layerId) {
   mapLayer = layerId;
+  markActiveRows();
   wmtsLayer.setSource(createSource());
   pushURL();
 }
 
 function handleStyleRowClicked(event, styleId) {
   mapStyle = styleId;
+  markActiveRows();
   wmtsLayer.setSource(createSource());
   pushURL();
 }
@@ -337,12 +349,16 @@ function readURL() {
 
   if (searchParams.has("formula")) {
     const formula = searchParams.get("formula").toLowerCase();
-    mapLayer = formula;
+    if (document.querySelector(`[data-formula="${CSS.escape(formula)}"]`)) {
+      mapLayer = formula;
+    }
   }
 
   if (searchParams.has("style")) {
     const style = searchParams.get("style").toLowerCase();
-    mapStyle = style;
+    if (document.querySelector(`[data-style="${CSS.escape(style)}"]`)) {
+      mapStyle = style;
+    }
   }
 
   if (map && map.getView()) {

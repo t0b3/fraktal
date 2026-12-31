@@ -39,10 +39,10 @@
       </div>
       <div id="layers-body">
         <div id="layers">
-          <div class="flex layer-row" id="layer-row0" onclick="handleLayerRowClicked(event, 'mandelbrot');"><div class="flex">Mandelbrot</div></div>
-          <div class="flex layer-row" id="layer-row1" onclick="handleLayerRowClicked(event, 'julia');"><div class="flex">Julia</div></div>
-          <div class="flex layer-row" id="layer-row2" onclick="handleLayerRowClicked(event, 'mandelbrot4');"><div class="flex">Mandelbrot4</div></div>
-          <div class="flex layer-row" id="layer-row3" onclick="handleLayerRowClicked(event, 'julia4');"><div class="flex">Julia4</div></div>
+          <div class="flex layer-row" id="layer-row0" data-formula="mandelbrot" onclick="handleLayerRowClicked(event, 'mandelbrot');"><div class="flex">Mandelbrot</div></div>
+          <div class="flex layer-row" id="layer-row1" data-formula="julia" onclick="handleLayerRowClicked(event, 'julia');"><div class="flex">Julia</div></div>
+          <div class="flex layer-row" id="layer-row2" data-formula="mandelbrot4" onclick="handleLayerRowClicked(event, 'mandelbrot4');"><div class="flex">Mandelbrot4</div></div>
+          <div class="flex layer-row" id="layer-row3" data-formula="julia4" onclick="handleLayerRowClicked(event, 'julia4');"><div class="flex">Julia4</div></div>
         </div>
       </div>
     </div>
@@ -54,9 +54,9 @@
       </div>
       <div id="styles-body">
         <div id="styles">
-          <div class="flex style-row" id="style-row0" onclick="handleStyleRowClicked(event, 'default');"><div class="flex">Alternating Colors</div></div>
-          <div class="flex style-row" id="style-row1" onclick="handleStyleRowClicked(event, 'rainbow');"><div class="flex">Rainbow</div></div>
-          <div class="flex style-row" id="style-row2" onclick="handleStyleRowClicked(event, 'gradient_pink');"><div class="flex">Pink Gradient</div></div>
+          <div class="flex style-row" id="style-row0" data-style="default" onclick="handleStyleRowClicked(event, 'default');"><div class="flex">Alternating Colors</div></div>
+          <div class="flex style-row" id="style-row1" data-style="rainbow" onclick="handleStyleRowClicked(event, 'rainbow');"><div class="flex">Rainbow</div></div>
+          <div class="flex style-row" id="style-row2" data-style="gradient_pink" onclick="handleStyleRowClicked(event, 'gradient_pink');"><div class="flex">Pink Gradient</div></div>
         </div>
       </div>
     </div>
