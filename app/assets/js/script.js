@@ -15,6 +15,9 @@ const CENTER_X = 0;
 const CENTER_Y = 0;
 const INITIAL_ZOOM = 0;
 
+// value of TileState.ERROR of OpenLayers, which is not part of the bundle
+const TILE_STATE_ERROR = 3;
+
 // time in milliseconds and movement in pixels
 const LONG_PRESS_DELAY = 500;
 const LONG_PRESS_TOLERANCE = 10;
@@ -154,6 +157,74 @@ ol.control.ScaleLine.prototype.updateElement_ = function () {
 // formulas which use the constant cx/cy
 const FORMULAS_WITH_CONSTANT = ["julia", "julia4"];
 
+// tiles which are loading, with the controllers to abort them
+const loadingTiles = new Map();
+// tiles which were aborted and need to be loaded if they become visible again
+const abortedTiles = new Set();
+
+// load a tile by fetch, because OpenLayers does not abort images
+function loadTile(tile, url) {
+  const controller = new AbortController();
+  loadingTiles.set(tile, controller);
+
+  fetch(url, {signal: controller.signal})
+    .then(response => {
+      if (!response.ok) {
+        throw new Error(response.statusText);
+      }
+      return response.blob();
+    })
+    .then(blob => {
+      const image = tile.getImage();
+      const imageURL = URL.createObjectURL(blob);
+      const revoke = () => URL.revokeObjectURL(imageURL);
+      image.addEventListener("load", revoke, {once: true});
+      image.addEventListener("error", revoke, {once: true});
+      image.src = imageURL;
+    })
+    .catch(() => {
+      // tiles of an old source are not needed again
+      if (controller.signal.aborted && loadingTiles.has(tile)) {
+        abortedTiles.add(tile);
+      }
+      tile.setState(TILE_STATE_ERROR);
+    })
+    .finally(() => loadingTiles.delete(tile));
+}
+
+// abort all tiles which are not visible any more, so the server stops calculating them
+function abortHiddenTiles() {
+  const view = map.getView();
+  const tileGrid = wmtsLayer.getSource().getTileGrid();
+  const zoom = tileGrid.getZForResolution(view.getResolution());
+  const extent = view.calculateExtent(map.getSize());
+  const isVisible = tile => tile.getTileCoord()[0] === zoom &&
+    ol.extent.intersects(tileGrid.getTileCoordExtent(tile.getTileCoord()), extent);
+
+  loadingTiles.forEach((controller, tile) => {
+    if (!isVisible(tile)) {
+      controller.abort();
+    }
+  });
+  abortedTiles.forEach(tile => {
+    if (isVisible(tile)) {
+      abortedTiles.delete(tile);
+      // OpenLayers may have dropped the tile in the meantime
+      if (tile.getState() === TILE_STATE_ERROR) {
+        tile.load();
+      }
+    }
+  });
+}
+
+// load all tiles again with the current formula, style and constant
+function updateSource() {
+  loadingTiles.forEach(controller => controller.abort());
+  loadingTiles.clear();
+  abortedTiles.clear();
+  wmtsLayer.setSource(createSource());
+}
+
 // create the tile source for the current formula, style and constant
 function createSource() {
   // the address contains the constant only if needed, so all other tiles stay in the browser cache
@@ -177,7 +248,8 @@ function createSource() {
     },
     format: 'image/png',
     attributions: '<a target="new" href="https://github.com/t0b3/fraktal">fraktal</a>',
-    requestEncoding: "REST"
+    requestEncoding: "REST",
+    tileLoadFunction: loadTile
   });
 }
 
@@ -260,6 +332,7 @@ function initializeMap() {
 */
 
   map.on("moveend", function(event) {
+    abortHiddenTiles();
     updateURL();
   });
 }
@@ -268,7 +341,7 @@ function initializeMap() {
 function setConstant(coordinate) {
   [mapCX, mapCY] = coordinate;
   if (FORMULAS_WITH_CONSTANT.includes(mapLayer)) {
-    wmtsLayer.setSource(createSource());
+    updateSource();
   }
   updateURL();
 }
@@ -318,14 +391,14 @@ function markActiveRows() {
 function handleLayerRowClicked(event, layerId) {
   mapLayer = layerId;
   markActiveRows();
-  wmtsLayer.setSource(createSource());
+  updateSource();
   updateURL();
 }
 
 function handleStyleRowClicked(event, styleId) {
   mapStyle = styleId;
   markActiveRows();
-  wmtsLayer.setSource(createSource());
+  updateSource();
   updateURL();
 }
 
@@ -426,7 +499,7 @@ function readURL() {
 function restoreURL() {
   readURL();
   markActiveRows();
-  wmtsLayer.setSource(createSource());
+  updateSource();
 
   const view = map.getView();
   view.cancelAnimations();

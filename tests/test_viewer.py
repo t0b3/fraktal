@@ -1,11 +1,13 @@
 """Use the viewer in a real browser and look at the resulting picture."""
 import os
 import threading
+import time
 
 import pytest
 from werkzeug.serving import make_server
 
 import appsrv
+from fraktal import Drawing, service
 
 try:
     from playwright.sync_api import Error, sync_playwright
@@ -166,4 +168,59 @@ def test_long_press(open_page):
     touch('touchStart', (200, 300))
     page.wait_for_function('() => mapCX !== undefined')
     touch('touchEnd')
+    assert_picture_fits_address(page, open_page)
+
+
+class SlowTiles:
+    """Tiles of zoom level 10 are not finished as long as active is set."""
+    active = True
+    cancelled = 0
+
+
+@pytest.fixture
+def slow_tiles(monkeypatch):
+    slow = SlowTiles()
+    generate = Drawing.generate_image_wmts_tile
+
+    def generate_slowly(par, check):
+        end = time.monotonic() + 20
+        while par["zoomlevel"] == 10 and slow.active and time.monotonic() < end:
+            time.sleep(0.02)
+            try:
+                check()
+            except service.Cancelled:
+                slow.cancelled += 1
+                raise
+        return generate(par, check)
+
+    monkeypatch.setattr(Drawing, 'generate_image_wmts_tile', generate_slowly)
+    yield slow
+    slow.active = False
+
+
+def test_hidden_tiles_are_aborted(open_page, slow_tiles):
+    page = open_page('?x=-0.7453&y=0.1127&zoom=9')
+    address, expected = page.url, picture(page)
+
+    page.evaluate("map.getView().setZoom(10)")
+    page.wait_for_function("() => location.href.includes('zoom=10') && loadingTiles.size > 0")
+    # the server is busy with these tiles
+    page.wait_for_timeout(300)
+    page.go_back()
+    assert page.url == address
+    assert picture(page) == expected
+    assert slow_tiles.cancelled > 0
+
+
+def test_aborted_tiles_are_loaded_again(open_page, slow_tiles):
+    page = open_page('?x=-0.7453&y=0.1127&zoom=9')
+    page.evaluate("map.getView().setZoom(10)")
+    page.wait_for_function("() => loadingTiles.size > 0")
+    page.evaluate("map.getView().setZoom(9)")
+    page.wait_for_function("() => abortedTiles.size > 0")
+
+    # the source is the same, so OpenLayers still knows the aborted tiles
+    slow_tiles.active = False
+    page.evaluate("map.getView().setZoom(10)")
+    page.wait_for_function("() => abortedTiles.size === 0 && loadingTiles.size === 0")
     assert_picture_fits_address(page, open_page)

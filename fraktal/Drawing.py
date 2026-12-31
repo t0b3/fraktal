@@ -43,7 +43,8 @@ def get_colors(T: np.ndarray, iterate_max: int) -> np.ndarray:
 
 # return an image based on min-max coordinates, size, iterations, palette
 def render_image(xmin: float, xmax: float, ymin: float, ymax: float, width: int, height: int,
-                 palette: callable, formula: callable, iterate_max: int, verbose=False) -> Image.Image:
+                 palette: callable, formula: callable, iterate_max: int, verbose=False,
+                 check: callable = None) -> Image.Image:
     # create matrix containing complex plane values
     real = np.linspace(xmin, xmax, num=width, endpoint=False, dtype=np.float64)
     imag = np.linspace(ymax, ymin, num=height, endpoint=False, dtype=np.float64) * 1j
@@ -52,7 +53,7 @@ def render_image(xmin: float, xmax: float, ymin: float, ymax: float, width: int,
         import time
         start_main = time.time()
     # calc mandelbrot set
-    T = formula(C)
+    T = formula(C, check)
     if (verbose):
         end_main = time.time()
         secs = end_main - start_main
@@ -75,7 +76,8 @@ def image2png(image: Image) -> bytes:
 
 
 # generate WMS image
-def generate_image_wms(p: dict) -> bytes:
+# the function check may raise an exception to stop, see calc_fractal
+def generate_image_wms(p: dict, check: callable = None) -> bytes:
 
     # p["fractal"]
     # p["style"]
@@ -107,13 +109,15 @@ def generate_image_wms(p: dict) -> bytes:
         height=p["height"],
         palette=palette,
         formula=formula,
-        iterate_max=p["iterate_max"])
+        iterate_max=p["iterate_max"],
+        check=check)
 
     return image2png(img)
 
 
 # generate WMTS tile
-def generate_image_wmts_tile(p: dict) -> bytes:
+# the function check may raise an exception to stop, see calc_fractal
+def generate_image_wmts_tile(p: dict, check: callable = None) -> bytes:
     # p["fractal"]
     # p["style"]
     # p["x_row"]
@@ -142,7 +146,8 @@ def generate_image_wmts_tile(p: dict) -> bytes:
         height=TILE_SIZE,
         palette=palette,
         formula=formula,
-        iterate_max=p["iterate_max"])
+        iterate_max=p["iterate_max"],
+        check=check)
 
     return image2png(img)
 

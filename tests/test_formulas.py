@@ -86,3 +86,33 @@ def test_backend_is_configurable(monkeypatch):
     monkeypatch.setenv('FRAKTAL_BACKEND', 'nope')
     with pytest.raises(ValueError):
         Fractal.get_backend()
+
+
+class Stopped(Exception):
+    pass
+
+
+@pytest.mark.parametrize('method', [
+    pytest.param('calc_fractal_opencl', marks=needs_opencl), 'calc_fractal_numpy'])
+def test_calculation_can_be_stopped(method):
+    calls = []
+
+    def check():
+        calls.append(1)
+        if len(calls) == 3:
+            raise Stopped()
+
+    # boundary of the set, needs many iterations
+    q = 0.36528275102777114 + 0.1j + plane(256) * 1e-9
+    with pytest.raises(Stopped):
+        getattr(formulas["mandelbrot"](30000), method)(q, check)
+    assert len(calls) == 3
+
+
+@needs_opencl
+def test_parts_fit_together():
+    # few iterations are calculated at once, many in parts
+    q = plane(256)
+    a = formulas["mandelbrot"](2560).calc_fractal_opencl(q)
+    b = formulas["mandelbrot"](2561).calc_fractal_opencl(q)
+    assert np.array_equal(np.where(a == 2559, 0, a), np.where(b >= 2559, 0, b))

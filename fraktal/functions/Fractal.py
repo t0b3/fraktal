@@ -155,7 +155,8 @@ class Mandelbrot(object):
         }
 
     # return fractal i.e. depth values as matrix
-    def calc_fractal_opencl(self, q: np.ndarray) -> np.ndarray:
+    # the function check is called repeatedly, it may raise an exception to stop the calculation
+    def calc_fractal_opencl(self, q: np.ndarray, check: callable = None) -> np.ndarray:
         """opencl implementation"""
         opencl = get_opencl()
         ctx, queue = opencl.ctx, opencl.queue
@@ -165,13 +166,19 @@ class Mandelbrot(object):
         output_opencl = cl.Buffer(ctx, mf.WRITE_ONLY, output.nbytes)
 
         kernel = opencl.get_kernel(("-DJULIA=%d" % self.julia, "-DSQUARINGS=%d" % self.squarings))
-        kernel(queue, output.shape, None, q_opencl, output_opencl,
-               np.uint32(self.iterate_max), np.complex128(self.c))
+        kernel.set_args(q_opencl, output_opencl, np.uint32(self.iterate_max), np.complex128(self.c))
+        # a running kernel can not be stopped, so calculate in parts. Small parts are only worth it if they are slow
+        size = 65536 if self.iterate_max <= 2560 else 4096
+        for start in range(0, q.size, size):
+            if check is not None:
+                check()
+            cl.enqueue_nd_range_kernel(queue, kernel, (min(size, q.size - start),), None,
+                                       global_work_offset=(start,)).wait()
         cl.enqueue_copy(queue, output, output_opencl).wait()
         return output
 
     # return fractal i.e. depth values as matrix
-    def calc_fractal_numpy(self, q: np.ndarray) -> np.ndarray:
+    def calc_fractal_numpy(self, q: np.ndarray, check: callable = None) -> np.ndarray:
         """numpy implementation"""
         T = np.full(q.shape, self.iterate_max - 1, np.uint32)
         # calculate only the points which may still escape
@@ -190,6 +197,8 @@ class Mandelbrot(object):
         # points far outside may overflow, they count as escaped
         with np.errstate(over='ignore', invalid='ignore'):
             for k in range(self.iterate_max):
+                if check is not None and k % 256 == 0:
+                    check()
                 for _ in range(self.squarings):
                     Z = Z * Z
                 Z = Z + C
@@ -206,10 +215,10 @@ class Mandelbrot(object):
                     next_update *= 2
         return T
 
-    def calc_fractal(self, q: np.ndarray) -> np.ndarray:
+    def calc_fractal(self, q: np.ndarray, check: callable = None) -> np.ndarray:
         if get_backend() == "opencl":
-            return self.calc_fractal_opencl(q)
-        return self.calc_fractal_numpy(q)
+            return self.calc_fractal_opencl(q, check)
+        return self.calc_fractal_numpy(q, check)
 
 
 class Julia(Mandelbrot):

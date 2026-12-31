@@ -80,4 +80,8 @@ def test_busy(client, monkeypatch):
     monkeypatch.setattr(service, 'MAX_WAIT', 0.01)
     with slots:
         assert client.get('/wmts/mandelbrot/default/0/4/4.png').status_code == 503
+        # do not wait for a slot if the client is gone
+        monkeypatch.setattr(service, 'MAX_WAIT', 60)
+        with pytest.raises(service.Cancelled):
+            service.get_tile('mandelbrot/default/0/4/4.png', lambda: True)
     assert client.get('/wmts/mandelbrot/default/0/4/4.png').status_code == 200

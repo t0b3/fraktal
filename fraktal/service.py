@@ -4,6 +4,7 @@ import math
 import os
 import re
 import threading
+import time
 
 from fraktal import Drawing
 from fraktal.cache import ImageCache
@@ -46,6 +47,11 @@ class NotFound(RequestError):
 class Busy(RequestError):
     """Too many images are being rendered."""
     status = 503
+
+
+class Cancelled(RequestError):
+    """The client has closed the connection, so nobody will see this response."""
+    status = 499
 
 
 def create_cache():
@@ -146,24 +152,32 @@ def parse_map(args) -> dict:
     return par
 
 
-def _render(generate: callable, par: dict) -> bytes:
-    if not _slots.acquire(timeout=MAX_WAIT):
-        raise Busy("too many requests, try again later")
+def _render(generate: callable, par: dict, is_cancelled: callable) -> bytes:
+    def check():
+        if is_cancelled():
+            raise Cancelled("cancelled")
+
+    end = time.monotonic() + MAX_WAIT
+    while not _slots.acquire(timeout=min(0.2, MAX_WAIT)):
+        check()
+        if time.monotonic() > end:
+            raise Busy("too many requests, try again later")
     try:
-        return generate(par)
+        return generate(par, check)
     finally:
         _slots.release()
 
 
-def get_tile(path: str) -> bytes:
+# the function is_cancelled tells if the client is still waiting for the image
+def get_tile(path: str, is_cancelled: callable = lambda: False) -> bytes:
     par = parse_tile(path)
     if cache is None:
-        return _render(Drawing.generate_image_wmts_tile, par)
+        return _render(Drawing.generate_image_wmts_tile, par, is_cancelled)
     # use the checked parameters as key, so there is one file for all spellings of an address
     key = repr((IMAGE_VERSION, sorted(par.items())))
     png = cache.get(key)
     if png is None:
-        png = _render(Drawing.generate_image_wmts_tile, par)
+        png = _render(Drawing.generate_image_wmts_tile, par, is_cancelled)
         try:
             cache.put(key, png)
         except OSError as error:
@@ -171,5 +185,5 @@ def get_tile(path: str) -> bytes:
     return png
 
 
-def get_map(args) -> bytes:
-    return _render(Drawing.generate_image_wms, parse_map(args))
+def get_map(args, is_cancelled: callable = lambda: False) -> bytes:
+    return _render(Drawing.generate_image_wms, parse_map(args), is_cancelled)

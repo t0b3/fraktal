@@ -1,9 +1,28 @@
+import select
+import socket
+
 from flask import Flask, Response, request, send_from_directory
 
 from fraktal import service
 
 
 app = Flask(__name__)
+
+
+def is_disconnected() -> bool:
+    """Tell if the client has closed the connection, i.e. because the tile is not visible any more."""
+    # the names used by the servers of Flask and gunicorn, others are not supported
+    sock = request.environ.get('werkzeug.socket') or request.environ.get('gunicorn.socket')
+    if sock is None:
+        return False
+    try:
+        # a closed connection is readable, but there is no data
+        return bool(select.select([sock], [], [], 0)[0]) and sock.recv(1, socket.MSG_PEEK) == b''
+    except ConnectionError:
+        return True
+    except (OSError, ValueError):
+        # can not be checked, i.e. an encrypted connection
+        return False
 
 
 def image_response(png: bytes) -> Response:
@@ -30,12 +49,12 @@ def srv_app(filename):
 
 @app.route('/wmts/<path:path>')
 def wmts(path):
-    return image_response(service.get_tile(path))
+    return image_response(service.get_tile(path, is_disconnected))
 
 
 @app.route('/wms/')
 def wms():
-    return image_response(service.get_map(request.args))
+    return image_response(service.get_map(request.args, is_disconnected))
 
 
 if __name__ == "__main__":
