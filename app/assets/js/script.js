@@ -24,7 +24,6 @@ var mapCX, mapCY;
 
 var map;
 var wmtsLayer;
-var wmsLayer;
 
 var qrcode = new QRCode("qrcode");
 
@@ -146,59 +145,35 @@ ol.control.ScaleLine.prototype.updateElement_ = function () {
 }
 
 
+// formulas which use the constant cx/cy
+const FORMULAS_WITH_CONSTANT = ["julia", "julia4"];
+
+// create the tile source for the current formula, style and constant
+function createSource() {
+  // the address contains the constant only if needed, so all other tiles stay in the browser cache
+  const hasConstant = FORMULAS_WITH_CONSTANT.includes(mapLayer) && mapCX !== undefined && mapCY !== undefined;
+  const constant = hasConstant ? "/{CX}/{CY}" : "";
+
+  return new ol.source.WMTS({
+    url: "/wmts/{Layer}/{Style}" + constant + "/{TileMatrix}/{TileCol}/{TileRow}.png",
+    tileGrid: new ol.tilegrid.WMTS({
+      origin: [CENTER_X,CENTER_Y],
+      resolutions: RESOLUTIONS,
+      matrixIds: RESOLUTIONS.map((_, i) => i)
+    }),
+    layer: mapLayer,
+    style: mapStyle,
+    dimensions: hasConstant ? {'CX': mapCX, 'CY': mapCY} : {},
+    format: 'image/png',
+    attributions: '<a target="new" href="/about/">fraktal</a>',
+    requestEncoding: "REST"
+  });
+}
+
+// TODO: read & build layers list and their params dynamically
 function initializeMap() {
 
-  const matrixIds = [];
-  for (let i = 0; i < RESOLUTIONS.length; i++) {
-    matrixIds.push(i);
-  }
-
-  // TODO: read & build layers list and their params dynamically
-  function getLayerURL() {
-    if(mapCX===undefined || mapCY===undefined) {
-      return layerURL = "/wmts/{Layer}/{Style}/{TileMatrix}/{TileCol}/{TileRow}.png";
-    } else {
-      return layerURL = "/wmts/{Layer}/{Style}/{CX}/{CY}/{TileMatrix}/{TileCol}/{TileRow}.png";
-    }
-  };
-
-  wmtsLayer = new ol.layer.Tile({
-    source: new ol.source.WMTS({
-      url: getLayerURL(),
-      tileGrid: new ol.tilegrid.WMTS({
-        origin: [CENTER_X,CENTER_Y],
-        resolutions: RESOLUTIONS,
-        matrixIds: matrixIds
-      }),
-      // projection: PROJECTION,
-      layer: mapLayer,
-      style: mapStyle,
-      dimensions: {
-        'CX': mapCX,
-        'CY': mapCY
-      },
-      format: 'image/png',
-      attributions: '<a target="new" href="/about/">fraktal</a>',
-      requestEncoding: "REST"
-    })
-  })
-
-  wmsLayer = new ol.layer.Image({
-    // extent: EXTENT,
-    source: new ol.source.ImageWMS({
-      url: "/wms/",
-      params: {
-        LAYERS: mapLayer,
-        FORMAT: "image/png",
-        STYLES: mapStyle,
-        VERSION: "1.3.0",
-        CX: mapCX,
-        CY: mapCY
-      },
-      serverType: "mapserver",
-      attributions: '<a target="new" href="/about/">fraktal</a>',
-    })
-  });
+  wmtsLayer = new ol.layer.Tile({source: createSource()});
 
   map = new ol.Map({
     target: 'map',
@@ -260,29 +235,11 @@ function initializeMap() {
     event.preventDefault();
     // [mapCX, mapCY] = event?.coordinate ?? map.getCoordinateFromPixel([event.detail.clientX, event.detail.clientY]);
     [mapCX, mapCY] = event.coordinate;
-    if(map.getLayers().item(0) == wmtsLayer) {
-    // WMTS
-      map.getLayers().item(0).getSource().setUrl(getLayerURL());
-      map.getLayers().item(0).getSource().updateDimensions({'CX': mapCX, 'CY': mapCY});
-    } else {
-    // WMS
-      map.getLayers().item(0).getSource().updateParams({'CX': mapCX, 'CY': mapCY});
+    if (FORMULAS_WITH_CONSTANT.includes(mapLayer)) {
+      wmtsLayer.setSource(createSource());
     }
     pushURL();
   });
-
-  // map.on('long-press', function(event) {
-  //   [mapCX, mapCY] = map.getCoordinateFromPixel([event.detail.clientX, event.detail.clientY]);
-  //   if(map.getLayers().item(0) == wmtsLayer) {
-  //   // WMTS
-  //     map.getLayers().item(0).getSource().setUrl(getLayerURL());
-  //     map.getLayers().item(0).getSource().updateDimensions({'CX': mapCX, 'CY': mapCY});
-  //   } else {
-  //   // WMS
-  //     map.getLayers().item(0).getSource().updateParams({'CX': mapCX, 'CY': mapCY});
-  //   }
-  //   pushURL();
-  // });
 
 /*
   wmtsLayer.on("prerender", function(event) {
@@ -300,31 +257,13 @@ function initializeMap() {
 
 function handleLayerRowClicked(event, layerId) {
   mapLayer = layerId;
-  if(map.getLayers().item(0) == wmtsLayer) {
-  /* WMTS */
-    // dirty hack to change WMTS layer, update source and refresh tiles
-    map.getLayers().item(0).getSource().layer_ = layerId;
-    map.getLayers().item(0).getSource().setUrls(map.getLayers().item(0).getSource().getUrls());
-    map.getLayers().item(0).getSource().refresh();
-  } else {
-  /* WMS */
-    map.getLayers().item(0).getSource().updateParams({'LAYERS': layerId});
-  }
+  wmtsLayer.setSource(createSource());
   pushURL();
 }
 
 function handleStyleRowClicked(event, styleId) {
   mapStyle = styleId;
-  if(map.getLayers().item(0) == wmtsLayer) {
-  /* WMTS */
-    // dirty hack to change WMTS style, update source and refresh tiles
-    map.getLayers().item(0).getSource().style_ = styleId;
-    map.getLayers().item(0).getSource().setUrls(map.getLayers().item(0).getSource().getUrls());
-    map.getLayers().item(0).getSource().refresh();
-  } else {
-  /* WMS */
-    map.getLayers().item(0).getSource().updateParams({'STYLES': styleId});
-  }
+  wmtsLayer.setSource(createSource());
   pushURL();
 }
 
