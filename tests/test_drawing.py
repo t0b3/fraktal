@@ -46,3 +46,23 @@ def test_scenes_are_saved(tmp_path):
     Drawing.draw_scenes([scene, scene], OUTPUT_PATH=str(folder))
     assert sorted(f.name for f in folder.iterdir()) == ["fractal_0.png", "fractal_1.png"]
     assert Image.open(folder / "fractal_0.png").size == (32, 16)
+
+
+@pytest.mark.parametrize('style, smooth', [('default', False), ('rainbow', True), ('gradient_pink', True)])
+def test_smooth_styles(style, smooth):
+    png = Drawing.generate_image_wmts_tile(
+        {"fractal": "mandelbrot", "style": style, "zoomlevel": 0, "x_row": 0, "y_row": -1})
+    image = Image.open(BytesIO(png))
+    assert image.mode == ("RGB" if smooth else "P")
+    image = image.convert("RGB")
+    # inside of the set
+    assert image.getpixel((0, 255)) == (0, 0, 0)
+    # far outside: no black background
+    assert (image.getpixel((255, 0)) != (0, 0, 0)) == smooth
+
+
+def test_smooth_colors():
+    palette = [0, 0, 0] + [v for i in range(1, 255) for v in (i, 0, 100)] + [0, 0, 0]
+    colors = Drawing.get_smooth_colors(np.array([0, 0.5, 9, 253.5, 254, 99]), 100, palette)
+    # the last one belongs to the set, 253.5 is between the last and the first color
+    assert colors[:, 0].tolist() == [1, 2, 10, 128, 1, 0]

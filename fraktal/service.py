@@ -26,8 +26,8 @@ MAX_WAIT = 60
 # the same address always returns the same image, so browsers may keep it for a week
 CACHE_CONTROL = "public, max-age=604800"
 
-# part of the cache keys, increase it if the images change
-IMAGE_VERSION = 1
+# part of the cache keys, increase it here and in script.js if the images change
+IMAGE_VERSION = 2
 
 logger = logging.getLogger(__name__)
 

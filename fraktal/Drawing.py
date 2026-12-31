@@ -3,7 +3,7 @@ import os
 from io import BytesIO
 from PIL import Image
 import numpy as np
-from fraktal.functions.Palette import palettes
+from fraktal.functions.Palette import palettes, smooth_styles
 from fraktal.functions.Fractal import formulas
 
 
@@ -41,10 +41,23 @@ def get_colors(T: np.ndarray, iterate_max: int) -> np.ndarray:
     return colors.astype(np.uint8)
 
 
+# like get_colors, but mix neighbouring palette entries by the fractional part
+def get_smooth_colors(T: np.ndarray, iterate_max: int, palette: list) -> np.ndarray:
+    # entry 254 is followed by 1
+    entries = np.array(palette, np.float64).reshape(-1, 3)[np.r_[1:255, 1]]
+    position = T % 254
+    index = position.astype(np.intp)
+    fraction = (position - index)[:, np.newaxis]
+    colors = entries[index] * (1 - fraction) + entries[index + 1] * fraction
+    # the last palette entry is the color of the set
+    colors[T == iterate_max - 1] = palette[-3:]
+    return np.rint(colors).astype(np.uint8)
+
+
 # return an image based on min-max coordinates, size, iterations, palette
 def render_image(xmin: float, xmax: float, ymin: float, ymax: float, width: int, height: int,
                  palette: callable, formula: callable, iterate_max: int, verbose=False,
-                 check: callable = None) -> Image.Image:
+                 check: callable = None, smooth: bool = False) -> Image.Image:
     # create matrix containing complex plane values
     real = np.linspace(xmin, xmax, num=width, endpoint=False, dtype=np.float64)
     imag = np.linspace(ymax, ymin, num=height, endpoint=False, dtype=np.float64) * 1j
@@ -53,12 +66,14 @@ def render_image(xmin: float, xmax: float, ymin: float, ymax: float, width: int,
         import time
         start_main = time.time()
     # calc mandelbrot set
-    T = formula(C, check)
+    T = formula(C, check, smooth)
     if (verbose):
         end_main = time.time()
         secs = end_main - start_main
         print(secs)
     # convert values to image
+    if smooth:
+        return Image.fromarray(get_smooth_colors(T, iterate_max, palette()).reshape(height, width, 3))
     image: Image.Image = Image.fromarray(get_colors(T, iterate_max).reshape(height, width))
     # this also turns the grayscale image into a palette image
     image.putpalette(palette())
@@ -110,7 +125,8 @@ def generate_image_wms(p: dict, check: callable = None) -> bytes:
         palette=palette,
         formula=formula,
         iterate_max=p["iterate_max"],
-        check=check)
+        check=check,
+        smooth=p["style"] in smooth_styles)
 
     return image2png(img)
 
@@ -147,7 +163,8 @@ def generate_image_wmts_tile(p: dict, check: callable = None) -> bytes:
         palette=palette,
         formula=formula,
         iterate_max=p["iterate_max"],
-        check=check)
+        check=check,
+        smooth=p["style"] in smooth_styles)
 
     return image2png(img)
 
@@ -185,7 +202,8 @@ def generate_image_using_center_point(p: dict) -> Image.Image:
                         height=p["height"],
                         palette=palette,
                         formula=formula,
-                        iterate_max=p["iterate_max"])
+                        iterate_max=p["iterate_max"],
+                        smooth=p["style"] in smooth_styles)
 
 # draw fractal images for scenes
 def draw_scenes(scenes: list, save: bool = True, OUTPUT_PATH = "output", verbose = False):

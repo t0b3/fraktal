@@ -72,7 +72,8 @@ anything else:
 | `mandelbrot4` | z⁴ + c, like `mandelbrot` |
 | `julia4` | z⁴ + c, like `julia` |
 
-Styles are `default`, `rainbow` and `gradient_pink`. Tiles have 256 x 256 pixels.
+Styles are `default` (one stripe for each iteration), `rainbow` and `gradient_pink`
+(both with continuous colors). Tiles have 256 x 256 pixels.
 The deepest zoom level is 40, beyond that double precision is not sufficient.
 WMS images may have up to 2048 x 2048 pixels.
 

@@ -2,6 +2,10 @@ import colorsys
 from typing import List
 
 
+# styles with continuous colors, all others show each iteration as a stripe
+smooth_styles = ("rainbow", "gradient_pink")
+
+
 def palettes(colors_max: int = 256):
     colors_max = min(colors_max, 256)
 

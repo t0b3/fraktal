@@ -116,3 +116,23 @@ def test_parts_fit_together():
     a = formulas["mandelbrot"](2560).calc_fractal_opencl(q)
     b = formulas["mandelbrot"](2561).calc_fractal_opencl(q)
     assert np.array_equal(np.where(a == 2559, 0, a), np.where(b >= 2559, 0, b))
+
+
+@needs_opencl
+@pytest.mark.parametrize('fractal', list(formulas))
+def test_smooth_implementations_agree(fractal):
+    f = formulas[fractal](500)
+    difference = abs(f.calc_fractal_opencl(plane(), smooth=True) - f.calc_fractal_numpy(plane(), smooth=True))
+    assert (difference > 0.001).mean() < 0.01
+
+
+@pytest.mark.parametrize('fractal', list(formulas))
+def test_smooth_values_have_no_steps(fractal):
+    # a line outside of the set, the whole iterations decrease in steps of 1
+    q = np.linspace(0.8, 4, 5000) + 0.5j
+    f = formulas[fractal](500)
+    whole, smooth = f.calc_fractal(q), f.calc_fractal(q, smooth=True)
+    assert abs(np.diff(whole.astype(int))).max() == 1
+    assert abs(np.diff(smooth)).max() < 0.01
+    # both start at the same value, so the colors do not move
+    assert abs(smooth - whole - 0.5).max() < 1

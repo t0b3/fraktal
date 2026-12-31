@@ -12,11 +12,20 @@ except ImportError:
 logger = logging.getLogger(__name__)
 
 # credits to opencl examples https://github.com/inducer/pyopencl/tree/master/examples/demo_mandelbrot.py#L38-L75
-# build options: JULIA (0 or 1) and SQUARINGS (exponent is 2 ** SQUARINGS)
+# build options: JULIA (0 or 1), SQUARINGS (exponent is 2 ** SQUARINGS) and SMOOTH (0 or 1)
 KERNEL = """//CL//
 #pragma OPENCL EXTENSION cl_khr_fp64 : enable
 
-__kernel void escape_time(__global double2 const *q, __global uint *output,
+#if SMOOTH
+// the larger the radius, the more exact is the fractional part
+#define RADIUS_SQUARED 65536.0
+typedef double result;
+#else
+#define RADIUS_SQUARED 4.0
+typedef uint result;
+#endif
+
+__kernel void escape_time(__global double2 const *q, __global result *output,
                           uint const maxiter, double2 const constant_c)
 {
     int gid = get_global_id(0);
@@ -37,8 +46,8 @@ __kernel void escape_time(__global double2 const *q, __global uint *output,
     // skip the main cardioid and the circle left of it, they never escape
     double const x = c.x - 0.25;
     double const y2 = c.y*c.y;
-    double const r2 = x*x + y2;
-    if (r2*(r2 + x) < 0.25*y2 || (c.x + 1)*(c.x + 1) + y2 < 0.0625)
+    double const d2 = x*x + y2;
+    if (d2*(d2 + x) < 0.25*y2 || (c.x + 1)*(c.x + 1) + y2 < 0.0625)
         return;
 #endif
 
@@ -57,8 +66,14 @@ __kernel void escape_time(__global double2 const *q, __global uint *output,
         imag = 2*real*imag + c.y;
         real = nreal;
 
-        if (real*real + imag*imag >= 4.0) {
+        double const r2 = real*real + imag*imag;
+        if (r2 >= RADIUS_SQUARED) {
+#if SMOOTH
+            // log2(r2) / 2 is log2 of the absolute value
+            output[gid] = fmax(curiter + 1 - log2(log2(r2) / 2) / SQUARINGS, 0.0);
+#else
             output[gid] = curiter;
+#endif
             break;
         }
         // same value again: the orbit is periodic and never escapes
@@ -155,17 +170,20 @@ class Mandelbrot(object):
         }
 
     # return fractal i.e. depth values as matrix
+    # points which do not escape have the value iterate_max - 1
+    # smooth: return fractions instead of whole iterations, so there are no steps between them
     # the function check is called repeatedly, it may raise an exception to stop the calculation
-    def calc_fractal_opencl(self, q: np.ndarray, check: callable = None) -> np.ndarray:
+    def calc_fractal_opencl(self, q: np.ndarray, check: callable = None, smooth: bool = False) -> np.ndarray:
         """opencl implementation"""
         opencl = get_opencl()
         ctx, queue = opencl.ctx, opencl.queue
-        output = np.empty(q.shape, dtype=np.uint32)
+        output = np.empty(q.shape, dtype=np.float64 if smooth else np.uint32)
         mf = cl.mem_flags
         q_opencl = cl.Buffer(ctx, mf.READ_ONLY | mf.COPY_HOST_PTR, hostbuf=q)
         output_opencl = cl.Buffer(ctx, mf.WRITE_ONLY, output.nbytes)
 
-        kernel = opencl.get_kernel(("-DJULIA=%d" % self.julia, "-DSQUARINGS=%d" % self.squarings))
+        kernel = opencl.get_kernel(("-DJULIA=%d" % self.julia, "-DSQUARINGS=%d" % self.squarings,
+                                    "-DSMOOTH=%d" % smooth))
         kernel.set_args(q_opencl, output_opencl, np.uint32(self.iterate_max), np.complex128(self.c))
         # a running kernel can not be stopped, so calculate in parts. Small parts are only worth it if they are slow
         size = 65536 if self.iterate_max <= 2560 else 4096
@@ -178,9 +196,10 @@ class Mandelbrot(object):
         return output
 
     # return fractal i.e. depth values as matrix
-    def calc_fractal_numpy(self, q: np.ndarray, check: callable = None) -> np.ndarray:
+    def calc_fractal_numpy(self, q: np.ndarray, check: callable = None, smooth: bool = False) -> np.ndarray:
         """numpy implementation"""
-        T = np.full(q.shape, self.iterate_max - 1, np.uint32)
+        T = np.full(q.shape, self.iterate_max - 1, np.float64 if smooth else np.uint32)
+        radius_squared = 65536 if smooth else 4
         # calculate only the points which may still escape
         index = np.arange(q.size)
         if not self.julia and self.squarings == 1:
@@ -202,8 +221,13 @@ class Mandelbrot(object):
                 for _ in range(self.squarings):
                     Z = Z * Z
                 Z = Z + C
-                inside = Z.real * Z.real + Z.imag * Z.imag < 4
-                T[index[~inside]] = k
+                r2 = Z.real * Z.real + Z.imag * Z.imag
+                inside = r2 < radius_squared
+                if smooth:
+                    T[index[~inside]] = np.maximum(
+                        k + 1 - np.log2(np.log2(r2[~inside]) / 2) / self.squarings, 0)
+                else:
+                    T[index[~inside]] = k
                 # same value again: the orbit is periodic and never escapes
                 active = inside & (Z != old)
                 if not active.all():
@@ -215,10 +239,10 @@ class Mandelbrot(object):
                     next_update *= 2
         return T
 
-    def calc_fractal(self, q: np.ndarray, check: callable = None) -> np.ndarray:
+    def calc_fractal(self, q: np.ndarray, check: callable = None, smooth: bool = False) -> np.ndarray:
         if get_backend() == "opencl":
-            return self.calc_fractal_opencl(q, check)
-        return self.calc_fractal_numpy(q, check)
+            return self.calc_fractal_opencl(q, check, smooth)
+        return self.calc_fractal_numpy(q, check, smooth)
 
 
 class Julia(Mandelbrot):

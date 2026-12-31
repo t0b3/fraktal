@@ -18,6 +18,9 @@ const INITIAL_ZOOM = 0;
 // value of TileState.ERROR of OpenLayers, which is not part of the bundle
 const TILE_STATE_ERROR = 3;
 
+// part of the addresses, so browsers load tiles again if the images change, keep in sync with service.py
+const IMAGE_VERSION = 2;
+
 // time in milliseconds and movement in pixels
 const LONG_PRESS_DELAY = 500;
 const LONG_PRESS_TOLERANCE = 10;
@@ -232,7 +235,7 @@ function createSource() {
   const constant = hasConstant ? "/{CX}/{CY}" : "";
 
   return new ol.source.WMTS({
-    url: "/wmts/{Formula}/{Palette}" + constant + "/{TileMatrix}/{TileCol}/{TileRow}.png",
+    url: "/wmts/{Formula}/{Palette}" + constant + "/{TileMatrix}/{TileCol}/{TileRow}.png?v=" + IMAGE_VERSION,
     tileGrid: new ol.tilegrid.WMTS({
       origin: [CENTER_X,CENTER_Y],
       resolutions: RESOLUTIONS,
