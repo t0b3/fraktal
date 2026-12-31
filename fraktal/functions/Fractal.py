@@ -33,6 +33,20 @@ __kernel void escape_time(__global double2 const *q, __global uint *output,
 
     output[gid] = maxiter-1;
 
+#if !JULIA && SQUARINGS == 1
+    // skip the main cardioid and the circle left of it, they never escape
+    double const x = c.x - 0.25;
+    double const y2 = c.y*c.y;
+    double const r2 = x*x + y2;
+    if (r2*(r2 + x) < 0.25*y2 || (c.x + 1)*(c.x + 1) + y2 < 0.0625)
+        return;
+#endif
+
+    // orbit value to compare with, replaced after 8, 16, 32, ... iterations
+    double old_real = real;
+    double old_imag = imag;
+    uint next_update = 8;
+
     for (uint curiter = 0; curiter < maxiter; curiter++) {
         for (int i = 1; i < SQUARINGS; i++) {
             nreal = real*real - imag*imag;
@@ -46,6 +60,14 @@ __kernel void escape_time(__global double2 const *q, __global uint *output,
         if (real*real + imag*imag >= 4.0) {
             output[gid] = curiter;
             break;
+        }
+        // same value again: the orbit is periodic and never escapes
+        if (real == old_real && imag == old_imag)
+            break;
+        if (curiter == next_update) {
+            old_real = real;
+            old_imag = imag;
+            next_update *= 2;
         }
     }
 }
@@ -152,10 +174,19 @@ class Mandelbrot(object):
     def calc_fractal_numpy(self, q: np.ndarray) -> np.ndarray:
         """numpy implementation"""
         T = np.full(q.shape, self.iterate_max - 1, np.uint32)
-        # calculate only the points which have not escaped yet
+        # calculate only the points which may still escape
         index = np.arange(q.size)
+        if not self.julia and self.squarings == 1:
+            # skip the main cardioid and the circle left of it, they never escape
+            x, y2 = q.real - 0.25, q.imag ** 2
+            r2 = x * x + y2
+            index = index[~((r2 * (r2 + x) < 0.25 * y2) | ((q.real + 1) ** 2 + y2 < 0.0625))]
+            q = q[index]
         Z = q.copy() if self.julia else np.zeros_like(q)
         C = np.full_like(q, self.c) if self.julia else q
+        # orbit values to compare with, replaced after 8, 16, 32, ... iterations
+        old = Z
+        next_update = 8
         # points far outside may overflow, they count as escaped
         with np.errstate(over='ignore', invalid='ignore'):
             for k in range(self.iterate_max):
@@ -163,11 +194,16 @@ class Mandelbrot(object):
                     Z = Z * Z
                 Z = Z + C
                 inside = Z.real * Z.real + Z.imag * Z.imag < 4
-                if not inside.all():
-                    T[index[~inside]] = k
-                    index, Z, C = index[inside], Z[inside], C[inside]
-                    if not index.size:
-                        break
+                T[index[~inside]] = k
+                # same value again: the orbit is periodic and never escapes
+                active = inside & (Z != old)
+                if not active.all():
+                    index, Z, C, old = index[active], Z[active], C[active], old[active]
+                if not index.size:
+                    break
+                if k == next_update:
+                    old = Z
+                    next_update *= 2
         return T
 
     def calc_fractal(self, q: np.ndarray) -> np.ndarray:
