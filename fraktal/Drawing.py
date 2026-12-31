@@ -26,8 +26,6 @@ def get_iterate_max(zoomlevel: int) -> int:
         iterate_max *= 3
     if zoomlevel > 32:
         iterate_max *= 4
-    if zoomlevel > 41:
-        iterate_max *= 6
     return iterate_max
 
 

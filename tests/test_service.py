@@ -39,6 +39,11 @@ def test_invalid_tiles(client, path, status):
     assert client.get('/wmts/' + path).status_code == status
 
 
+def test_zoom_limit(client):
+    assert client.get('/wmts/mandelbrot/default/40/0/0.png').status_code == 200
+    assert client.get('/wmts/mandelbrot/default/41/0/0.png').status_code == 404
+
+
 def test_constant_is_used_for_julia_only():
     assert service.parse_tile('julia/default/0.1/0.2/0/0/0.png')["c"] == 0.1 + 0.2j
     assert "c" not in service.parse_tile('mandelbrot/default/0.1/0.2/0/0/0.png')

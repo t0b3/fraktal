@@ -8,7 +8,8 @@ from fraktal import Drawing
 from fraktal.functions.Fractal import formulas
 from fraktal.functions.Palette import palettes
 
-MAX_ZOOM = 45
+# deeper zoom levels exceed double precision, keep in sync with script.js
+MAX_ZOOM = 40
 # longest side of a WMS image in pixels
 MAX_SIZE = 2048
 # tiles further away from the origin show nothing but background

@@ -1,9 +1,10 @@
+// deeper zoom levels exceed double precision, keep in sync with service.py
+const MAX_ZOOM = 40;
 const RESOLUTIONS = [];
-for (let i = -7; i > -53; i--) {
-  RESOLUTIONS.push(2**i);
+for (let zoom = 0; zoom <= MAX_ZOOM; zoom++) {
+  RESOLUTIONS.push(2**(-7 - zoom));
 }
-const MAX_RESOLUTION = Math.max(...RESOLUTIONS);
-const MAX_ZOOM = RESOLUTIONS.length-1;
+const MAX_RESOLUTION = RESOLUTIONS[0];
 
 const EXTENT = [-14, -6, 14, 6];
 const PROJECTION = new ol.proj.Projection({code:'0',units:'meters',extent:EXTENT,global:false,metersPerUnit:1,worldExtent:EXTENT});
