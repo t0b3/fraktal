@@ -1,3 +1,5 @@
+from concurrent.futures import ThreadPoolExecutor
+
 import numpy as np
 import pytest
 
@@ -40,3 +42,16 @@ def test_implementations_agree(fractal):
     f = formulas[fractal](500)
     different = f.calc_fractal_opencl(plane()) != f.calc_fractal_numpy(plane())
     assert different.mean() < 0.01
+
+
+def test_threads_do_not_mix_up_arguments():
+    constants = [complex(-0.8, i / 40) for i in range(16)]
+
+    def render(c):
+        return formulas["julia"](300, c).calc_fractal_opencl(plane())
+
+    expected = [render(c) for c in constants]
+    with ThreadPoolExecutor(8) as pool:
+        for _ in range(5):
+            for a, b in zip(expected, pool.map(render, constants)):
+                assert np.array_equal(a, b)

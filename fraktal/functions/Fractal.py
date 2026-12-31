@@ -1,3 +1,5 @@
+import threading
+
 import pyopencl as cl
 import numpy as np
 
@@ -42,6 +44,34 @@ __kernel void escape_time(__global double2 const *q, __global uint *output,
 """
 
 
+class OpenCL(object):
+    """OpenCL context, queue and compiled programs. Creating them is slow, so do it once."""
+    def __init__(self):
+        self.ctx = cl.create_some_context(interactive=False)
+        self.queue = cl.CommandQueue(self.ctx)
+        self.programs = {}
+        self.lock = threading.Lock()
+
+    def get_kernel(self, options: tuple) -> cl.Kernel:
+        with self.lock:
+            if options not in self.programs:
+                self.programs[options] = cl.Program(self.ctx, KERNEL).build(list(options))
+        # kernels store their arguments, so threads must not share them
+        return cl.Kernel(self.programs[options], "escape_time")
+
+
+_opencl = None
+_opencl_lock = threading.Lock()
+
+
+def get_opencl() -> OpenCL:
+    global _opencl
+    with _opencl_lock:
+        if _opencl is None:
+            _opencl = OpenCL()
+        return _opencl
+
+
 class Mandelbrot(object):
     # exponent of the formula is 2 ** squarings
     squarings = 1
@@ -59,18 +89,16 @@ class Mandelbrot(object):
     # return fractal i.e. depth values as matrix
     def calc_fractal_opencl(self, q: np.ndarray) -> np.ndarray:
         """opencl implementation"""
-        ctx = cl.create_some_context()
-        queue = cl.CommandQueue(ctx)
+        opencl = get_opencl()
+        ctx, queue = opencl.ctx, opencl.queue
         output = np.empty(q.shape, dtype=np.uint32)
         mf = cl.mem_flags
         q_opencl = cl.Buffer(ctx, mf.READ_ONLY | mf.COPY_HOST_PTR, hostbuf=q)
         output_opencl = cl.Buffer(ctx, mf.WRITE_ONLY, output.nbytes)
 
-        options = ["-DJULIA=%d" % self.julia, "-DSQUARINGS=%d" % self.squarings]
-        prg = cl.Program(ctx, KERNEL).build(options)
-
-        prg.escape_time(queue, output.shape, None, q_opencl, output_opencl,
-                        np.uint32(self.iterate_max), np.complex128(self.c))
+        kernel = opencl.get_kernel(("-DJULIA=%d" % self.julia, "-DSQUARINGS=%d" % self.squarings))
+        kernel(queue, output.shape, None, q_opencl, output_opencl,
+               np.uint32(self.iterate_max), np.complex128(self.c))
         cl.enqueue_copy(queue, output, output_opencl).wait()
         return output
 
