@@ -161,7 +161,7 @@ function createSource() {
   const constant = hasConstant ? "/{CX}/{CY}" : "";
 
   return new ol.source.WMTS({
-    url: "/wmts/{Layer}/{Style}" + constant + "/{TileMatrix}/{TileCol}/{TileRow}.png",
+    url: "/wmts/{Formula}/{Palette}" + constant + "/{TileMatrix}/{TileCol}/{TileRow}.png",
     tileGrid: new ol.tilegrid.WMTS({
       origin: [CENTER_X,CENTER_Y],
       resolutions: RESOLUTIONS,
@@ -169,7 +169,12 @@ function createSource() {
     }),
     layer: mapLayer,
     style: mapStyle,
-    dimensions: hasConstant ? {'CX': mapCX, 'CY': mapCY} : {},
+    // OpenLayers caches tiles by dimensions only, so they need to contain everything that changes the image
+    dimensions: {
+      'Formula': mapLayer,
+      'Palette': mapStyle,
+      ...(hasConstant && {'CX': mapCX, 'CY': mapCY})
+    },
     format: 'image/png',
     attributions: '<a target="new" href="https://github.com/t0b3/fraktal">fraktal</a>',
     requestEncoding: "REST"
