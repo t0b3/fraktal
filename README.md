@@ -17,16 +17,20 @@ browser, so you can pan, zoom and share your favourite places.
 
 Python 3.13 or newer is required.
 
-    git clone https://github.com/t0b3/fraktal.git
-    cd fraktal
-    python3 -m venv .venv
-    . .venv/bin/activate
-    pip install ".[opencl]"
+    python3 -m venv fraktal-env
+    . fraktal-env/bin/activate
+    pip install "fraktal[opencl]"
 
-OpenCL also needs a driver for your graphics card. To use the CPU instead,
-install `".[pocl]"` instead of `".[opencl]"`. If no OpenCL device
-with double precision is found, the slower NumPy version is used. This also works
-with a plain `pip install .`.
+On Windows use `py -m venv fraktal-env` and `fraktal-env\Scripts\activate` for the
+first two lines.
+
+| Package | Meaning |
+|---|---|
+| `fraktal[opencl]` | calculates on the graphics card, needs its OpenCL driver |
+| `fraktal[pocl]` | OpenCL on the CPU without a driver, only for Linux on x86-64 |
+| `fraktal` | slower NumPy version |
+
+NumPy is also used if no OpenCL device with double precision is found.
 
 ## Usage
 
@@ -40,7 +44,7 @@ Open http://127.0.0.1:5000/ in your browser. `fraktal --help` lists the options.
 - The address always contains the current view. Share it by mail or QR code.
 
 `python main.py` starts a small desktop program which saves series of images to
-`output/`. It is not part of the package and needs Tk and `pip install appJar`.
+`output/`. It is only part of the source code and needs Tk and `pip install appJar`.
 
 ### Settings
 
@@ -80,6 +84,10 @@ WMS images may have up to 2048 x 2048 pixels.
 
 ## Development
 
+    git clone https://github.com/t0b3/fraktal.git
+    cd fraktal
+    python3 -m venv .venv
+    . .venv/bin/activate
     pip install -e ".[pocl,test]"
     playwright install chromium
     python -m pytest
