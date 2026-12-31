@@ -4,9 +4,9 @@ An interactive viewer for Mandelbrot and Julia fractals. The images are
 calculated on the server with OpenCL (or NumPy) and shown as a map in the
 browser, so you can pan, zoom and share your favourite places.
 
-![Julia set in rainbow colors](doc/julia.png)
+![Julia set in rainbow colors](https://raw.githubusercontent.com/t0b3/fraktal/main/doc/julia.png)
 
-![Details of the Mandelbrot set](doc/mandelbrot.png)
+![Details of the Mandelbrot set](https://raw.githubusercontent.com/t0b3/fraktal/main/doc/mandelbrot.png)
 
 - Four formulas and three color styles
 - Zoom up to level 40, that is a factor of about 10<sup>12</sup>
@@ -21,17 +21,18 @@ Python 3.13 or newer is required.
     cd fraktal
     python3 -m venv .venv
     . .venv/bin/activate
-    pip install -r requirements.txt
+    pip install ".[opencl]"
 
 OpenCL also needs a driver for your graphics card. To use the CPU instead,
-run `pip install pocl-binary-distribution`. If no OpenCL device
-with double precision is found, the slower NumPy version is used.
+install `".[pocl]"` instead of `".[opencl]"`. If no OpenCL device
+with double precision is found, the slower NumPy version is used. This also works
+with a plain `pip install .`.
 
 ## Usage
 
-    python appsrv.py
+    fraktal
 
-Open http://127.0.0.1:5000/ in your browser.
+Open http://127.0.0.1:5000/ in your browser. `fraktal --help` lists the options.
 
 - Pan and zoom like on any other map.
 - Right click or long press on a point to use it as constant for the Julia
@@ -39,7 +40,7 @@ Open http://127.0.0.1:5000/ in your browser.
 - The address always contains the current view. Share it by mail or QR code.
 
 `python main.py` starts a small desktop program which saves series of images to
-`output/`. It needs Tk and `pip install appJar`.
+`output/`. It is not part of the package and needs Tk and `pip install appJar`.
 
 ### Settings
 
@@ -52,11 +53,11 @@ Open http://127.0.0.1:5000/ in your browser.
 
 ### Public servers
 
-`python appsrv.py` starts the development server of Flask. Use a WSGI server for
+The command `fraktal` starts the development server of Flask. Use a WSGI server for
 anything else:
 
     pip install gunicorn
-    gunicorn --threads 8 --timeout 120 appsrv:app
+    gunicorn --threads 8 --timeout 120 fraktal.server:app
 
 ## Addresses
 
@@ -79,7 +80,7 @@ WMS images may have up to 2048 x 2048 pixels.
 
 ## Development
 
-    pip install -r requirements-dev.txt
+    pip install -e ".[pocl,test]"
     playwright install chromium
     python -m pytest
 
@@ -89,18 +90,20 @@ if neither the browser of Playwright nor Chrome is installed.
 - `fraktal/functions/Fractal.py`: formulas, `Palette.py`: styles
 - `fraktal/Drawing.py`: turns coordinates into images
 - `fraktal/service.py`: checks requests, limits and cache
-- `appsrv.py`: web server, `app/`: viewer
+- `fraktal/server.py`: web server, `fraktal/app/`: viewer
 
-`app/assets/js/ol.js` is the unmodified file `dist/ol.js` of the npm package
-`ol@10.11.0`, `app/assets/css/ol.css` is its minified `ol.css`. To update them:
+`fraktal/app/assets/js/ol.js` is the unmodified file `dist/ol.js` of the npm package
+`ol@10.11.0`, `fraktal/app/assets/css/ol.css` is its minified `ol.css`. To update them:
 
     npm pack ol@latest && tar xzf ol-*.tgz
-    cp package/dist/ol.js app/assets/js/ol.js
-    npx esbuild package/ol.css --minify --outfile=app/assets/css/ol.css --allow-overwrite
+    cp package/dist/ol.js fraktal/app/assets/js/ol.js
+    cp package/LICENSE.md fraktal/app/assets/js/ol.LICENSE.md
+    npx esbuild package/ol.css --minify --outfile=fraktal/app/assets/css/ol.css --allow-overwrite
 
 `script.js` overrides the private method `updateElement_` of the scale line at
 runtime, so check the scale after an update.
 
 ## License
 
-MIT, see [LICENSE](LICENSE)
+MIT, see [LICENSE](https://github.com/t0b3/fraktal/blob/main/LICENSE). OpenLayers is included under the
+BSD 2-Clause license.

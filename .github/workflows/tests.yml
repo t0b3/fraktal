@@ -27,8 +27,8 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       # pocl runs OpenCL on the CPU
-      - run: pip install -r requirements-dev.txt pocl-binary-distribution
+      - run: pip install -e ".[pocl,test]"
       # browser for the tests of the viewer
       - run: playwright install --with-deps chromium
       - run: python -m pytest
-      - run: node --check app/assets/js/script.js
+      - run: node --check fraktal/app/assets/js/script.js
