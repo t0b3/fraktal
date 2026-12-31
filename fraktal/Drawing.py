@@ -183,7 +183,7 @@ def generate_image_using_center_point(p: dict) -> Image.Image:
                         iterate_max=p["iterate_max"])
 
 # draw fractal images for scenes
-def draw_scenes(scenes: dict = None, save: bool = True, OUTPUT_PATH = "output", verbose = False):
+def draw_scenes(scenes: list, save: bool = True, OUTPUT_PATH = "output", verbose = False):
 
     # loop over list of scenes (each one contains a scene)
     for i in range(len(scenes)):
@@ -192,8 +192,7 @@ def draw_scenes(scenes: dict = None, save: bool = True, OUTPUT_PATH = "output", 
             start_main = time.time()
         image = generate_image_using_center_point(scenes[i])
         if save:
-            if not (os.path.isdir(OUTPUT_PATH)):
-                os.mkdir(OUTPUT_PATH)
+            os.makedirs(OUTPUT_PATH, exist_ok=True)
             image.save(OUTPUT_PATH+"/"+"fractal_"+str(i)+".png")
             print("image saved:", i)
         else:
@@ -203,36 +202,3 @@ def draw_scenes(scenes: dict = None, save: bool = True, OUTPUT_PATH = "output", 
             end_main = time.time()
             secs = end_main - start_main
             print(secs)
-
-
-class Drawing(object):
-    def __init__(self, width: int, height: int):
-        self.width = width
-        self.height = height
-
-        # set param to some smart default values
-        self.center = -0.8 - 0.1550000000291j
-        self.iterate_max = 2560
-        self.zoomlevel = 0
-        self.style = "default"
-        self.fractal = formulas["mandelbrot"]()
-        #self.c = -0.79+0.135j
-
-    def get_parameters(self) -> dict:
-        return {
-            "center": self.center,
-            "zoomlevel": self.zoomlevel,
-            "style": self.style,
-            "fractal": self.fractal,
-            "width": self.width,
-            "height": self.height,
-            **self.fractal.get_parameters()
-        }
-
-    #def __read_params__(self, params: dict):
-    #	try:
-    #		for key, value in params.items():
-    #			setattr(self, key, value)
-    #	except TypeError as err:
-    #		print(err)
-    #		raise Exception(str(key) + " has the wrong type!")

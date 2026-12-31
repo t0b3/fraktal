@@ -37,3 +37,12 @@ def test_only_the_set_and_the_background_are_black():
     assert colors.tolist()[:4] == [0, 1, 254, 1]
     assert colors[-1] == 255
     assert not np.isin(colors[1:-1], [0, 255]).any()
+
+
+def test_scenes_are_saved(tmp_path):
+    scene = {"width": 32, "height": 16, "fractal": "julia", "c": -0.79 + 0.135j, "center": 0j,
+             "zoomlevel": 1, "iterate_max": 100, "style": "rainbow"}
+    folder = tmp_path / "output" / "Julia"
+    Drawing.draw_scenes([scene, scene], OUTPUT_PATH=str(folder))
+    assert sorted(f.name for f in folder.iterdir()) == ["fractal_0.png", "fractal_1.png"]
+    assert Image.open(folder / "fractal_0.png").size == (32, 16)
