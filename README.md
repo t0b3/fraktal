@@ -61,6 +61,7 @@ double precision is not sufficient.
 ## Development
 
     pip install -r requirements-dev.txt
+    playwright install chromium
     python -m pytest
 
 - `fraktal/functions/Fractal.py`: formulas, `Palette.py`: styles
