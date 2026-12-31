@@ -29,3 +29,11 @@ def test_tile_position():
     assert tile.shape == (256, 256)
     assert tile[-1, 0] == 255   # inside of the set
     assert tile[0, -1] == 0     # far outside
+
+
+def test_only_the_set_and_the_background_are_black():
+    iterations = np.array([0, 1, 254, 255, 256, 511, 512, 2558, 2559])
+    colors = Drawing.get_colors(iterations, 2560)
+    assert colors.tolist()[:4] == [0, 1, 254, 1]
+    assert colors[-1] == 255
+    assert not np.isin(colors[1:-1], [0, 255]).any()

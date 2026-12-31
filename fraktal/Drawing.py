@@ -36,9 +36,16 @@ def get_zoomlevel(pixelsize: float) -> int:
     return max(0, round(math.log2(TILE_BASERANGE / TILE_SIZE / pixelsize)))
 
 
+# map iterations to palette entries: 0 and 255 are black, 1 - 254 are repeated
+def get_colors(T: np.ndarray, iterate_max: int) -> np.ndarray:
+    colors = np.where(T > 0, (T.astype(np.int64) - 1) % 254 + 1, 0)
+    colors[T == iterate_max - 1] = 255
+    return colors.astype(np.uint8)
+
+
 # return an image based on min-max coordinates, size, iterations, palette
 def render_image(xmin: float, xmax: float, ymin: float, ymax: float, width: int, height: int,
-                 palette: callable, formula: callable, verbose=False) -> Image.Image:
+                 palette: callable, formula: callable, iterate_max: int, verbose=False) -> Image.Image:
     # create matrix containing complex plane values
     real = np.linspace(xmin, xmax, num=width, endpoint=False, dtype=np.float64)
     imag = np.linspace(ymax, ymin, num=height, endpoint=False, dtype=np.float64) * 1j
@@ -53,7 +60,8 @@ def render_image(xmin: float, xmax: float, ymin: float, ymax: float, width: int,
         secs = end_main - start_main
         print(secs)
     # convert values to image
-    image: Image.Image = Image.fromarray(T.reshape(height, width).astype('uint8'), mode="P")
+    image: Image.Image = Image.fromarray(get_colors(T, iterate_max).reshape(height, width))
+    # this also turns the grayscale image into a palette image
     image.putpalette(palette())
     return image
 
@@ -100,7 +108,8 @@ def generate_image_wms(p: dict) -> bytes:
         width=p["width"],
         height=p["height"],
         palette=palette,
-        formula=formula)
+        formula=formula,
+        iterate_max=p["iterate_max"])
 
     return image2png(img)
 
@@ -134,7 +143,8 @@ def generate_image_wmts_tile(p: dict) -> bytes:
         width=TILE_SIZE,
         height=TILE_SIZE,
         palette=palette,
-        formula=formula)
+        formula=formula,
+        iterate_max=p["iterate_max"])
 
     return image2png(img)
 
@@ -171,7 +181,8 @@ def generate_image_using_center_point(p: dict) -> Image.Image:
                         width=p["width"],
                         height=p["height"],
                         palette=palette,
-                        formula=formula)
+                        formula=formula,
+                        iterate_max=p["iterate_max"])
 
 # draw fractal images for scenes
 def draw_scenes(scenes: dict = None, save: bool = True, OUTPUT_PATH = "output", verbose = False):
