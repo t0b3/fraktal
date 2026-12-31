@@ -1,10 +1,12 @@
 """Check requests and render the images. Used by the web servers."""
+import logging
 import math
 import os
 import re
 import threading
 
 from fraktal import Drawing
+from fraktal.cache import ImageCache
 from fraktal.functions.Fractal import formulas
 from fraktal.functions.Palette import palettes
 
@@ -19,6 +21,14 @@ MAX_TILES_FROM_ORIGIN = 64
 MAX_RENDERS = max(2, os.cpu_count() or 1)
 # seconds to wait for a free slot
 MAX_WAIT = 60
+
+# the same address always returns the same image, so browsers may keep it for a week
+CACHE_CONTROL = "public, max-age=604800"
+
+# part of the cache keys, increase it if the images change
+IMAGE_VERSION = 1
+
+logger = logging.getLogger(__name__)
 
 _slots = threading.BoundedSemaphore(MAX_RENDERS)
 
@@ -36,6 +46,17 @@ class NotFound(RequestError):
 class Busy(RequestError):
     """Too many images are being rendered."""
     status = 503
+
+
+def create_cache():
+    """Create the tile cache if the environment variable FRAKTAL_CACHE_DIR is set."""
+    directory = os.environ.get("FRAKTAL_CACHE_DIR")
+    if not directory:
+        return None
+    return ImageCache(directory, int(os.environ.get("FRAKTAL_CACHE_MB", "500")) * 1000000)
+
+
+cache = create_cache()
 
 
 def _int(value: str, name: str) -> int:
@@ -135,7 +156,19 @@ def _render(generate: callable, par: dict) -> bytes:
 
 
 def get_tile(path: str) -> bytes:
-    return _render(Drawing.generate_image_wmts_tile, parse_tile(path))
+    par = parse_tile(path)
+    if cache is None:
+        return _render(Drawing.generate_image_wmts_tile, par)
+    # use the checked parameters as key, so there is one file for all spellings of an address
+    key = repr((IMAGE_VERSION, sorted(par.items())))
+    png = cache.get(key)
+    if png is None:
+        png = _render(Drawing.generate_image_wmts_tile, par)
+        try:
+            cache.put(key, png)
+        except OSError as error:
+            logger.warning("can not write to the tile cache: %s", error)
+    return png
 
 
 def get_map(args) -> bytes:

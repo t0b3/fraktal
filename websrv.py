@@ -7,12 +7,10 @@ from fraktal import service
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 APP_DIR = os.path.join(BASE_DIR, 'app')
-CACHE_DIR = os.path.join(BASE_DIR, 'cache')
 
 
 class MyHandler(SimpleHTTPRequestHandler):
-    def __init__(self, request, client_address, server, cache: bool = False):
-        self.cache = cache
+    def __init__(self, request, client_address, server):
         # serve static files from the app folder only
         super().__init__(request, client_address, server, directory=APP_DIR)
 
@@ -23,30 +21,17 @@ class MyHandler(SimpleHTTPRequestHandler):
         self.send_response(200)
         self.send_header("content-type", "image/png")
         self.send_header("content-length", str(len(png)))
+        self.send_header("cache-control", service.CACHE_CONTROL)
         self.send_header("access-control-allow-origin", "*")
         self.end_headers()
         self.wfile.write(png)
-
-    def get_tile(self, path: str) -> bytes:
-        # check first, only valid requests may access the cache
-        service.parse_tile(path)
-        filename = os.path.join(CACHE_DIR, 'wmts', path)
-        if (self.cache and os.path.isfile(filename)):
-            with open(filename, "rb") as fh:
-                return fh.read()
-        png = service.get_tile(path)
-        if (self.cache):
-            os.makedirs(os.path.dirname(filename), exist_ok=True)
-            with open(filename, "wb") as fh:
-                fh.write(png)
-        return png
 
     def do_GET(self):
         """Respond to a GET request."""
         url = parse.urlsplit(self.path)
         try:
             if (url.path.startswith('/wmts/')):
-                self.send_image(self.get_tile(url.path[len('/wmts/'):]))
+                self.send_image(service.get_tile(url.path[len('/wmts/'):]))
             elif (url.path in ('/wms', '/wms/')):
                 self.send_image(service.get_map(dict(parse.parse_qsl(url.query))))
             else:

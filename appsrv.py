@@ -8,6 +8,7 @@ app = Flask(__name__)
 
 def image_response(png: bytes) -> Response:
     resp = Response(png, mimetype='image/png')
+    resp.headers['Cache-Control'] = service.CACHE_CONTROL
     resp.access_control_allow_origin = '*'
     return resp
 
