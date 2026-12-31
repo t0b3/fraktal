@@ -58,3 +58,13 @@ def test_cached_tile_is_served_again(serve, tmp_path, monkeypatch):
     assert (first[0].status, second[0].status) == (200, 200)
     assert first[1] == second[1]
     assert len(list(tmp_path.rglob('*.png'))) == 1
+
+
+@pytest.mark.parametrize('path, status', [
+    ('/wmts/nope/default/0/0/0.png', 404),
+    ('/wmts/../../websrv.py', 404),
+    ('/wms/?LAYERS=mandelbrot', 400),
+    ('/wms/?LAYERS=mandelbrot&STYLES=default&WIDTH=8&HEIGHT=8&BBOX=-2,-2,2,2', 200),
+])
+def test_status_of_image_requests(serve, path, status):
+    assert serve(cache=True)(path)[0].status == status

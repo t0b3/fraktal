@@ -3,7 +3,7 @@ from http.server import SimpleHTTPRequestHandler
 from urllib import parse
 from http.server import ThreadingHTTPServer as HTTPServer
 
-from fraktal import Drawing
+from fraktal import service
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 APP_DIR = os.path.join(BASE_DIR, 'app')
@@ -19,91 +19,41 @@ class MyHandler(SimpleHTTPRequestHandler):
     def list_directory(self, path):
         self.send_error(403, "Request forbidden")
 
+    def send_image(self, png: bytes):
+        self.send_response(200)
+        self.send_header("content-type", "image/png")
+        self.send_header("content-length", str(len(png)))
+        self.send_header("access-control-allow-origin", "*")
+        self.end_headers()
+        self.wfile.write(png)
+
+    def get_tile(self, path: str) -> bytes:
+        # check first, only valid requests may access the cache
+        service.parse_tile(path)
+        filename = os.path.join(CACHE_DIR, 'wmts', path)
+        if (self.cache and os.path.isfile(filename)):
+            with open(filename, "rb") as fh:
+                return fh.read()
+        png = service.get_tile(path)
+        if (self.cache):
+            os.makedirs(os.path.dirname(filename), exist_ok=True)
+            with open(filename, "wb") as fh:
+                fh.write(png)
+        return png
+
     def do_GET(self):
         """Respond to a GET request."""
-
-        def send_response(response, mimetype):
-            # serve image directly
-            self.send_response(200)
-            self.send_header("content-type", mimetype)
-            self.send_header("access-control-allow-origin", "*")
-            self.end_headers()
-            self.wfile.write(response)
-
-        def save_to_file(content, filename):
-            basedir = os.path.dirname(filename)
-            if not (os.path.isdir(basedir)):
-                # create basedir if not exists
-                os.makedirs(basedir)
-            fh = open(filename, "wb")
-            fh.write(content)
-            fh.close()
-
-        # serve WMTS tile requests
-        if (self.path.startswith('/wmts/')):
-            real_path = os.path.normpath(CACHE_DIR + self.path)
-
-            if not real_path.startswith(CACHE_DIR + os.sep):
-                self.send_error(404)
-
-            elif (self.cache and os.path.isfile(real_path)):
-            # file exists: serve from cache
-                with open(real_path, "rb") as fh:
-                    send_response(fh.read(), mimetype="image/png")
-
+        url = parse.urlsplit(self.path)
+        try:
+            if (url.path.startswith('/wmts/')):
+                self.send_image(self.get_tile(url.path[len('/wmts/'):]))
+            elif (url.path in ('/wms', '/wms/')):
+                self.send_image(service.get_map(dict(parse.parse_qsl(url.query))))
             else:
-            # file does not exist: calculate
-                # parse input params
-                p = self.path.rstrip('.png').rsplit('wmts/')[-1].split('/')
-                par = {"x_row": int(p[-2]),
-                       "y_row": int(p[-1]),
-                       "zoomlevel": int(p[-3]),
-                       "style": p[1],
-                       "fractal": p[0]}
-                if (len(p)==7):
-                    if (p[2]=='undefined'):
-                        par["c"]=0
-                    else:
-                        par["c"]=complex(float(p[2]),
-                                         float(p[3]))
-
-                png = Drawing.generate_image_wmts_tile(par)
-
-                send_response(png, mimetype="image/png")
-
-                # save image to WMTS cache (optionally)
-                if (self.cache):
-                    save_to_file(png, real_path)
-
-        # serve WMS get image requests
-        elif (self.path.startswith("/wms")):
-            p = dict(parse.parse_qsl(parse.urlsplit(self.path).query))
-
-            def filter_neg_dict(d: dict, keys: list):
-                return {k: v for k, v in d.items() if k not in keys}
-            # TODO: implement service error handling
-            p = filter_neg_dict(p, ['SERVICE','VERSION','REQUEST'])
-            p = filter_neg_dict(p, ['FORMAT','TRANSPARENT','CRS'])
-
-            par = {"fractal": p["LAYERS"],
-                   "style": p["STYLES"],
-                   "width": int(p["WIDTH"]),
-                   "height": int(p["HEIGHT"])}
-            par["xmin"] = float(p["BBOX"].split(',')[0])
-            par["ymin"] = float(p["BBOX"].split(',')[1])
-            par["xmax"] = float(p["BBOX"].split(',')[2])
-            par["ymax"] = float(p["BBOX"].split(',')[3])
-            if (("CX" and "CY") in p.keys()):
-                par["c"] = complex(float(p["CX"]),
-                                   float(p["CY"]))
-
-            png = Drawing.generate_image_wms(par)
-
-            send_response(png, mimetype="image/png")
-
-        # serve static files, respond with 404 if there is no such file
-        else:
-            super().do_GET()
+                # serve static files, respond with 404 if there is no such file
+                super().do_GET()
+        except service.RequestError as error:
+            self.send_error(error.status, str(error))
 
 
 # start HTTP server
