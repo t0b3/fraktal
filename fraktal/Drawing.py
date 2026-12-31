@@ -1,3 +1,4 @@
+import math
 import os
 from io import BytesIO
 from PIL import Image
@@ -6,8 +7,33 @@ from fraktal.functions.Palette import palettes
 from fraktal.functions.Fractal import formulas
 
 
+# tiles: size in pixels, and size in the complex plane at zoom level 0
+TILE_SIZE = 256
+TILE_BASERANGE = 2.0
+
+
 def filter_dict(d: dict, keys: list):
     return {k: v for k, v in d.items() if k in keys}
+
+
+# return the number of iterations for a zoom level of the tiles
+def get_iterate_max(zoomlevel: int) -> int:
+    # TODO: use smart choice for iterate_max
+    iterate_max = 2560
+    if zoomlevel > 16:
+        iterate_max *= 10
+    if zoomlevel > 23:
+        iterate_max *= 3
+    if zoomlevel > 32:
+        iterate_max *= 4
+    if zoomlevel > 41:
+        iterate_max *= 6
+    return iterate_max
+
+
+# return the zoom level of the tiles with the most similar pixel size
+def get_zoomlevel(pixelsize: float) -> int:
+    return max(0, round(math.log2(TILE_BASERANGE / TILE_SIZE / pixelsize)))
 
 
 # return an image based on min-max coordinates, size, iterations, palette
@@ -56,8 +82,8 @@ def generate_image_wms(p: dict) -> bytes:
     # and maybe
     # p["c"]
 
-    # TODO: use smart choice for iterate_max
-    p["iterate_max"] = 2560
+    pixelsize = min((p["xmax"] - p["xmin"]) / p["width"], (p["ymax"] - p["ymin"]) / p["height"])
+    p["iterate_max"] = get_iterate_max(get_zoomlevel(pixelsize))
 
     palette = palettes(p["iterate_max"])[p["style"]]
 
@@ -81,10 +107,6 @@ def generate_image_wms(p: dict) -> bytes:
 
 # generate WMTS tile
 def generate_image_wmts_tile(p: dict) -> bytes:
-    BASERANGE_Y = 2.0
-    TILEWIDTH = 256
-    TILEHEIGHT = 256
-
     # p["fractal"]
     # p["style"]
     # p["x_row"]
@@ -93,21 +115,11 @@ def generate_image_wmts_tile(p: dict) -> bytes:
     # and maybe
     # p["c"]
 
-    # TODO: use smart choice for iterate_max
-    p["iterate_max"] = 2560
-    if p["zoomlevel"] > 16:
-        p["iterate_max"] *= 10
-    if p["zoomlevel"] > 23:
-        p["iterate_max"] *= 3
-    if p["zoomlevel"] > 32:
-        p["iterate_max"] *= 4
-    if p["zoomlevel"] > 41:
-        p["iterate_max"] *= 6
+    p["iterate_max"] = get_iterate_max(p["zoomlevel"])
 
     palette = palettes(p["iterate_max"])[p["style"]]
 
-    y_range = BASERANGE_Y / (2 ** p["zoomlevel"])
-    x_range = y_range * (TILEWIDTH / TILEHEIGHT)
+    tile_range = TILE_BASERANGE / (2 ** p["zoomlevel"])
 
     accepted_args = formulas[p["fractal"]]().get_parameters().keys()
     # returns something like ('iterate_max', 'c')
@@ -115,12 +127,12 @@ def generate_image_wmts_tile(p: dict) -> bytes:
     formula = formulas[p["fractal"]](**p2).calc_fractal
 
     # calculate rendering parameters i.e. min-max coordinates
-    img = render_image(xmin=p["x_row"] * x_range,
-        xmax=(p["x_row"] + 1) * x_range,
-        ymin=(-p["y_row"] - 1) * y_range,
-        ymax=-p["y_row"] * y_range,
-        width=TILEWIDTH,
-        height=TILEHEIGHT,
+    img = render_image(xmin=p["x_row"] * tile_range,
+        xmax=(p["x_row"] + 1) * tile_range,
+        ymin=(-p["y_row"] - 1) * tile_range,
+        ymax=-p["y_row"] * tile_range,
+        width=TILE_SIZE,
+        height=TILE_SIZE,
         palette=palette,
         formula=formula)
 

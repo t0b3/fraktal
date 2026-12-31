@@ -50,7 +50,8 @@ def test_map(client):
 
 @pytest.mark.parametrize('change', [
     {"WIDTH": "0"}, {"WIDTH": "6000"}, {"HEIGHT": "x"}, {"BBOX": "1,2,3"}, {"BBOX": "2,-1,-2,1"},
-    {"BBOX": "nan,0,1,1"}, {"REQUEST": "GetCapabilities"},
+    {"BBOX": "nan,0,1,1"},
+    {"BBOX": "0,0,1e9,1e9"}, {"BBOX": "0,0,1e-300,1e-300"}, {"REQUEST": "GetCapabilities"},
     # CX and CY belong together
     {"LAYERS": "julia", "CX": "0.1"}, {"LAYERS": "julia", "CY": "0.1"},
 ])

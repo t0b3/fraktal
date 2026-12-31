@@ -114,6 +114,13 @@ def parse_map(args) -> dict:
     par["xmin"], par["ymin"], par["xmax"], par["ymax"] = (_float(v, "BBOX") for v in bbox)
     if not (par["xmin"] < par["xmax"] and par["ymin"] < par["ymax"]):
         raise RequestError("BBOX is empty")
+    limit = MAX_TILES_FROM_ORIGIN * Drawing.TILE_BASERANGE
+    if max(abs(par[key]) for key in ("xmin", "ymin", "xmax", "ymax")) > limit:
+        raise RequestError("BBOX is out of range")
+    pixelsize = min((par["xmax"] - par["xmin"]) / par["width"],
+                    (par["ymax"] - par["ymin"]) / par["height"])
+    if Drawing.get_zoomlevel(pixelsize) > MAX_ZOOM:
+        raise RequestError("BBOX is too small")
     return par
 
 
