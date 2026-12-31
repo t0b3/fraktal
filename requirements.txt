@@ -1,0 +1,5 @@
+flask>=3.0
+numpy
+pillow
+# optional: without OpenCL the slower NumPy version is used
+pyopencl

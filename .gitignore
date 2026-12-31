@@ -2,3 +2,5 @@ output/
 cache/
 .idea/
 *.pyc
+.pytest_cache/
+.venv/
