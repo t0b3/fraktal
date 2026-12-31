@@ -5,11 +5,16 @@ from http.server import ThreadingHTTPServer as HTTPServer
 
 from fraktal import Drawing
 
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+APP_DIR = os.path.join(BASE_DIR, 'app')
+CACHE_DIR = os.path.join(BASE_DIR, 'cache')
+
 
 class MyHandler(SimpleHTTPRequestHandler):
     def __init__(self, request, client_address, server, cache: bool = False):
         self.cache = cache
-        super().__init__(request, client_address, server)
+        # serve static files from the app folder only
+        super().__init__(request, client_address, server, directory=APP_DIR)
 
     def list_directory(self, path):
         self.send_error(403, "Request forbidden")
@@ -34,18 +39,9 @@ class MyHandler(SimpleHTTPRequestHandler):
             fh.write(content)
             fh.close()
 
-        # serve static files
-        static_routes = (
-            self.path in ('/', '/favicon.ico', '/manifest.json'),
-            self.path.startswith('/?'),
-            self.path.startswith('/assets'))
-        if any(static_routes):
-            self.path = '/app' + self.path
-            super().do_GET()
-
         # serve WMTS tile requests
-        elif (self.path.startswith('/wmts/')):
-            real_path = super().translate_path('/cache' + self.path)
+        if (self.path.startswith('/wmts/')):
+            real_path = os.path.normpath(CACHE_DIR + self.path)
 
             if (os.path.isfile(real_path)):
             # file exists: serve from cache
@@ -101,9 +97,9 @@ class MyHandler(SimpleHTTPRequestHandler):
 
             send_response(png, mimetype="image/png")
 
-        # respond with failure to unexpected requests
+        # serve static files, respond with 404 if there is no such file
         else:
-            self.send_error(500)
+            super().do_GET()
 
 
 # start HTTP server
