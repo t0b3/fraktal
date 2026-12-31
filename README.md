@@ -103,6 +103,14 @@ if neither the browser of Playwright nor Chrome is installed.
 `script.js` overrides the private method `updateElement_` of the scale line at
 runtime, so check the scale after an update.
 
+### Release
+
+1. Set `version` in `pyproject.toml` and push the change.
+2. Create a release on GitHub with the tag `v` + version, e.g. `v1.0.0`.
+
+GitHub then uploads the package to PyPI. This needs a trusted publisher on PyPI for
+the workflow `publish.yml` and the environment `pypi`.
+
 ## License
 
 MIT, see [LICENSE](https://github.com/t0b3/fraktal/blob/main/LICENSE). OpenLayers is included under the
