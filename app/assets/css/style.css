@@ -184,21 +184,3 @@ h3 {
   background-repeat: no-repeat;
   background-size: cover;
 }
-
-.corner-ribbon {
-  position: fixed;
-  top: auto;
-  bottom: 50px;
-  right: -80px;
-  z-index: 40;
-  width: 300px;
-  background-color: rgba(255, 0, 0, 0.8) !important;
-  backdrop-filter: blur(5px);
-  color: #fff;
-  text-align: center;
-  line-height: 50px;
-  letter-spacing: 1px;
-  -webkit-transform: rotate(-45deg);
-  -ms-transform: rotate(-45deg);
-  transform: rotate(-45deg);
-}
