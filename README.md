@@ -15,7 +15,7 @@ browser, so you can pan, zoom and share your favourite places.
 
 ## Installation
 
-Python 3.9 or newer is required.
+Python 3.13 or newer is required.
 
     git clone https://github.com/t0b3/fraktal.git
     cd fraktal
