@@ -15,6 +15,10 @@ const CENTER_X = 0;
 const CENTER_Y = 0;
 const INITIAL_ZOOM = 0;
 
+// time in milliseconds and movement in pixels
+const LONG_PRESS_DELAY = 500;
+const LONG_PRESS_TOLERANCE = 10;
+
 var mapX = CENTER_X;
 var mapY = CENTER_Y;
 var mapZoom = INITIAL_ZOOM;
@@ -232,15 +236,13 @@ function initializeMap() {
   });
 */
 
-  document.getElementById('map').setAttribute('data-long-press-delay', '500');
-  map.on(['contextmenu', 'long-press'], function(event) {
+  // right click, some mobile browsers also send this event on a long press
+  map.on('contextmenu', function(event) {
     event.preventDefault();
-    // [mapCX, mapCY] = event?.coordinate ?? map.getCoordinateFromPixel([event.detail.clientX, event.detail.clientY]);
-    [mapCX, mapCY] = event.coordinate;
-    if (FORMULAS_WITH_CONSTANT.includes(mapLayer)) {
-      wmtsLayer.setSource(createSource());
-    }
-    updateURL();
+    setConstant(event.coordinate);
+  });
+  addLongPressListener(map.getViewport(), function(event) {
+    setConstant(map.getEventCoordinate(event));
   });
 
 /*
@@ -255,6 +257,47 @@ function initializeMap() {
   map.on("moveend", function(event) {
     updateURL();
   });
+}
+
+// use a point of the map as constant for the Julia formulas
+function setConstant(coordinate) {
+  [mapCX, mapCY] = coordinate;
+  if (FORMULAS_WITH_CONSTANT.includes(mapLayer)) {
+    wmtsLayer.setSource(createSource());
+  }
+  updateURL();
+}
+
+// call the listener if one finger rests on the element, but not if it moves or if there are more fingers
+function addLongPressListener(element, listener) {
+  const fingers = new Set();
+  let timer, start;
+  const cancel = () => clearTimeout(timer);
+  const release = event => {
+    fingers.delete(event.pointerId);
+    cancel();
+  };
+
+  element.addEventListener("pointerdown", event => {
+    if (event.pointerType !== "touch") {
+      return;
+    }
+    fingers.add(event.pointerId);
+    cancel();
+    if (fingers.size === 1) {
+      start = event;
+      timer = setTimeout(() => listener(start), LONG_PRESS_DELAY);
+    }
+  });
+  // the finger may leave the element, so listen on the whole document
+  document.addEventListener("pointermove", event => {
+    if (fingers.has(event.pointerId) &&
+        Math.hypot(event.clientX - start.clientX, event.clientY - start.clientY) > LONG_PRESS_TOLERANCE) {
+      cancel();
+    }
+  }, true);
+  document.addEventListener("pointerup", release, true);
+  document.addEventListener("pointercancel", release, true);
 }
 
 // highlight the current formula and style
