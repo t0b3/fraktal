@@ -11,8 +11,10 @@ from fraktal.cache import ImageCache
 from fraktal.functions.Fractal import formulas
 from fraktal.functions.Palette import palettes
 
-# deeper zoom levels exceed double precision, keep in sync with script.js
-MAX_ZOOM = 40
+# deepest zoom level of the tiles, keep in sync with script.js
+MAX_ZOOM = 45
+# the same for WMS images, the numbers of their BBOX are less exact than the address of a tile
+MAX_MAP_ZOOM = 40
 # longest side of a WMS image in pixels
 MAX_SIZE = 2048
 # tiles further away from the origin show nothing but background
@@ -147,7 +149,7 @@ def parse_map(args) -> dict:
         raise RequestError("BBOX is out of range")
     pixelsize = min((par["xmax"] - par["xmin"]) / par["width"],
                     (par["ymax"] - par["ymin"]) / par["height"])
-    if Drawing.get_zoomlevel(pixelsize) > MAX_ZOOM:
+    if Drawing.get_zoomlevel(pixelsize) > MAX_MAP_ZOOM:
         raise RequestError("BBOX is too small")
     return par
 

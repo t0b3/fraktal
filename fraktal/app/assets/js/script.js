@@ -1,5 +1,5 @@
-// deeper zoom levels exceed double precision, keep in sync with service.py
-const MAX_ZOOM = 40;
+// OpenLayers can not store the position of deeper zoom levels, keep in sync with service.py
+const MAX_ZOOM = 45;
 const RESOLUTIONS = [];
 for (let zoom = 0; zoom <= MAX_ZOOM; zoom++) {
   RESOLUTIONS.push(2**(-7 - zoom));

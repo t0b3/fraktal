@@ -132,7 +132,7 @@ def test_back_and_forward(open_page):
 
 def test_unknown_names_and_deep_zoom_in_links(open_page):
     page = open_page('?formula=nope&style=nope&zoom=99')
-    assert 'zoom=40&formula=mandelbrot&style=default' in page.url
+    assert 'zoom=45&formula=mandelbrot&style=default' in page.url
 
 
 def test_long_press(open_page):
@@ -224,3 +224,14 @@ def test_aborted_tiles_are_loaded_again(open_page, slow_tiles):
     page.evaluate("map.getView().setZoom(10)")
     page.wait_for_function("() => abortedTiles.size === 0 && loadingTiles.size === 0")
     assert_picture_fits_address(page, open_page)
+
+
+def test_deepest_zoom(open_page):
+    # this point is on the boundary, so there are details at each level
+    page = open_page('?x=-0.7746724469356738&y=0.1374292923409169&zoom=45&style=rainbow')
+    colors = page.evaluate("""() => {
+        const canvas = document.querySelector('#map .ol-layer canvas');
+        const data = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+        return new Set(new Uint32Array(data.buffer)).size;
+    }""")
+    assert colors > 100

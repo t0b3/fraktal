@@ -9,7 +9,7 @@ browser, so you can pan, zoom and share your favourite places.
 ![Details of the Mandelbrot set](https://raw.githubusercontent.com/t0b3/fraktal/main/doc/mandelbrot.png)
 
 - Four formulas and three color styles
-- Zoom up to level 40, that is a factor of about 10<sup>12</sup>
+- Zoom up to level 45, that is a factor of about 3·10<sup>13</sup>
 - Choose the constant of the Julia formulas by a click into the map
 - Works on computers and phones
 
@@ -89,8 +89,8 @@ anything else:
 
 Styles are `default` (one stripe for each iteration), `rainbow` and `gradient_pink`
 (both with continuous colors). Tiles have 256 x 256 pixels.
-The deepest zoom level is 40, beyond that double precision is not sufficient.
-WMS images may have up to 2048 x 2048 pixels.
+The deepest zoom level is 45, because the viewer can not store more exact positions.
+WMS images may have up to 2048 x 2048 pixels and the size of the pixels of level 40.
 
 ## Development
 
