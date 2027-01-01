@@ -89,18 +89,38 @@ __kernel void escape_time(__global double2 const *q, __global result *output,
 """
 
 
+def get_driver_hint() -> str:
+    """Explain how to get an OpenCL device."""
+    # Mesa hides its devices and double precision unless these variables are set
+    if os.path.exists("/etc/OpenCL/vendors/rusticl.icd") and not (
+            os.environ.get("RUSTICL_ENABLE") and "fp64" in os.environ.get("RUSTICL_FEATURES", "")):
+        return ("The OpenCL driver of Mesa is installed, but not enabled. "
+                "For AMD graphics set RUSTICL_ENABLE=radeonsi and RUSTICL_FEATURES=fp64")
+    return ('Install the OpenCL driver of your graphics card, '
+            'or use the CPU on Linux with: pip install "fraktal[pocl]"')
+
+
+def get_devices() -> list:
+    """Return all OpenCL devices."""
+    try:
+        return [d for p in cl.get_platforms() for d in p.get_devices()]
+    except cl.Error:
+        # this is an error if there is no driver at all
+        return []
+
+
 def create_context():
     """Create a context on a device which supports double precision."""
     if cl is None:
-        raise RuntimeError("pyopencl is not installed")
+        raise RuntimeError('pyopencl is not installed. Use: pip install "fraktal[opencl]"')
     if "PYOPENCL_CTX" in os.environ:
         ctx = cl.create_some_context(interactive=False)
         if not all(d.double_fp_config for d in ctx.devices):
             raise RuntimeError("the device chosen by PYOPENCL_CTX has no double precision")
         return ctx
-    devices = [d for p in cl.get_platforms() for d in p.get_devices() if d.double_fp_config]
+    devices = [d for d in get_devices() if d.double_fp_config]
     if not devices:
-        raise RuntimeError("no OpenCL device with double precision found")
+        raise RuntimeError("no OpenCL device with double precision found. " + get_driver_hint())
     # prefer graphics cards
     devices.sort(key=lambda d: not d.type & cl.device_type.GPU)
     return cl.Context(devices[:1])

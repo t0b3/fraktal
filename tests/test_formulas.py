@@ -136,3 +136,18 @@ def test_smooth_values_have_no_steps(fractal):
     assert abs(np.diff(smooth)).max() < 0.01
     # both start at the same value, so the colors do not move
     assert abs(smooth - whole - 0.5).max() < 1
+
+
+@pytest.mark.parametrize('installed, variables, expected', [
+    (False, {}, 'fraktal[pocl]'),
+    (True, {}, 'RUSTICL_ENABLE=radeonsi'),
+    (True, {'RUSTICL_ENABLE': 'radeonsi'}, 'RUSTICL_FEATURES=fp64'),
+    (True, {'RUSTICL_ENABLE': 'radeonsi', 'RUSTICL_FEATURES': 'fp64'}, 'fraktal[pocl]'),
+])
+def test_driver_hint(monkeypatch, installed, variables, expected):
+    monkeypatch.setattr(Fractal.os.path, 'exists', lambda path: installed)
+    for name in ('RUSTICL_ENABLE', 'RUSTICL_FEATURES'):
+        monkeypatch.delenv(name, raising=False)
+    for name, value in variables.items():
+        monkeypatch.setenv(name, value)
+    assert expected in Fractal.get_driver_hint()

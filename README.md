@@ -30,7 +30,17 @@ first two lines.
 | `fraktal[pocl]` | OpenCL on the CPU without a driver, only for Linux on x86-64 |
 | `fraktal` | slower NumPy version |
 
-NumPy is also used if no OpenCL device with double precision is found.
+NumPy is also used if no OpenCL device with double precision is found. Fraktal
+prints a warning in this case. To show the device in use:
+
+    python -c "from fraktal.functions.Fractal import get_opencl; print(get_opencl().ctx.devices)"
+
+### AMD graphics on Linux
+
+The OpenCL driver of Mesa (package `mesa-opencl-icd` or similar) is disabled by
+default. Enable it and its support for double precision before starting Fraktal:
+
+    export RUSTICL_ENABLE=radeonsi RUSTICL_FEATURES=fp64
 
 ## Usage
 
