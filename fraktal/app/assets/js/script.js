@@ -19,7 +19,7 @@ const INITIAL_ZOOM = 0;
 const TILE_STATE_ERROR = 3;
 
 // part of the addresses, so browsers load tiles again if the images change, keep in sync with service.py
-const IMAGE_VERSION = 2;
+const IMAGE_VERSION = 3;
 
 // time in milliseconds and movement in pixels
 const LONG_PRESS_DELAY = 500;

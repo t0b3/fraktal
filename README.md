@@ -105,7 +105,8 @@ WMS images may have up to 2048 x 2048 pixels.
 `tests/test_viewer.py` uses the viewer in a real browser. These tests are skipped
 if neither the browser of Playwright nor Chrome is installed.
 
-- `fraktal/functions/Fractal.py`: formulas, `Palette.py`: styles
+- `fraktal/functions/Fractal.py`: formulas, `Perturbation.py`: the same for deep zoom
+  levels, `Palette.py`: styles
 - `fraktal/Drawing.py`: turns coordinates into images
 - `fraktal/service.py`: checks requests, limits and cache
 - `fraktal/server.py`: web server, `fraktal/app/`: viewer

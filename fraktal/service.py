@@ -27,7 +27,7 @@ MAX_WAIT = 60
 CACHE_CONTROL = "public, max-age=604800"
 
 # part of the cache keys, increase it here and in script.js if the images change
-IMAGE_VERSION = 2
+IMAGE_VERSION = 3
 
 logger = logging.getLogger(__name__)
 

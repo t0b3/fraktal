@@ -1,5 +1,6 @@
 import math
 import os
+from fractions import Fraction
 from io import BytesIO
 from PIL import Image
 import numpy as np
@@ -10,6 +11,11 @@ from fraktal.functions.Fractal import formulas
 # tiles: size in pixels, and size in the complex plane at zoom level 0
 TILE_SIZE = 256
 TILE_BASERANGE = 2.0
+
+# double precision is not exact enough from this zoom level on, see functions/Perturbation.py
+PERTURBATION_ZOOM = 30
+# tiles of a deep zoom level share a reference with the tiles of a square with this side length
+REFERENCE_TILES = 8
 
 
 def filter_dict(d: dict, keys: list):
@@ -54,19 +60,31 @@ def get_smooth_colors(T: np.ndarray, iterate_max: int, palette: list) -> np.ndar
     return np.rint(colors).astype(np.uint8)
 
 
-# return an image based on min-max coordinates, size, iterations, palette
-def render_image(xmin: float, xmax: float, ymin: float, ymax: float, width: int, height: int,
-                 palette: callable, formula: callable, iterate_max: int, verbose=False,
-                 check: callable = None, smooth: bool = False) -> Image.Image:
-    # create matrix containing complex plane values
-    real = np.linspace(xmin, xmax, num=width, endpoint=False, dtype=np.float64)
-    imag = np.linspace(ymax, ymin, num=height, endpoint=False, dtype=np.float64) * 1j
-    C = np.ravel(real + imag[:, np.newaxis]).astype(np.complex128)
+# return an image based on the position of the upper left corner and the size of a pixel
+# reference: point close to the image, which is used for deep zoom levels. The default is the center
+def render_image(x: Fraction, y: Fraction, dx: float, dy: float, width: int, height: int,
+                 palette: callable, formula: object, iterate_max: int, verbose=False,
+                 check: callable = None, smooth: bool = False, reference: tuple = None) -> Image.Image:
     if (verbose):
         import time
         start_main = time.time()
+    pixelsize = min(dx, dy)
+    deep = get_zoomlevel(pixelsize) >= PERTURBATION_ZOOM
+    if not deep:
+        reference = (0, 0)
+    elif reference is None:
+        reference = (x + Fraction(dx) * (width // 2), y - Fraction(dy) * (height // 2))
+    # create matrix containing complex plane values, relative to the reference
+    real = float(x - reference[0]) + np.arange(width) * dx
+    imag = (float(y - reference[1]) - np.arange(height) * dy) * 1j
+    C = np.ravel(real + imag[:, np.newaxis]).astype(np.complex128)
     # calc mandelbrot set
-    T = formula(C, check, smooth)
+    if deep:
+        # 64 bits more than needed to distinguish the pixels
+        bits = 64 - math.floor(math.log2(pixelsize))
+        T = formula.calc_perturbation(C, reference, bits, check, smooth)
+    else:
+        T = formula.calc_fractal(C, check, smooth)
     if (verbose):
         end_main = time.time()
         secs = end_main - start_main
@@ -105,21 +123,21 @@ def generate_image_wms(p: dict, check: callable = None) -> bytes:
     # and maybe
     # p["c"]
 
-    pixelsize = min((p["xmax"] - p["xmin"]) / p["width"], (p["ymax"] - p["ymin"]) / p["height"])
-    p["iterate_max"] = get_iterate_max(get_zoomlevel(pixelsize))
+    dx = (p["xmax"] - p["xmin"]) / p["width"]
+    dy = (p["ymax"] - p["ymin"]) / p["height"]
+    p["iterate_max"] = get_iterate_max(get_zoomlevel(min(dx, dy)))
 
     palette = palettes(p["iterate_max"])[p["style"]]
 
     accepted_args = formulas[p["fractal"]]().get_parameters().keys()
     # returns something like ('iterate_max', 'c')
     p2 = filter_dict(p, accepted_args)
-    formula = formulas[p["fractal"]](**p2).calc_fractal
+    formula = formulas[p["fractal"]](**p2)
 
-    # calculate rendering parameters i.e. min-max coordinates
-    img = render_image(xmin=p["xmin"],
-        xmax=p["xmax"],
-        ymin=p["ymin"],
-        ymax=p["ymax"],
+    img = render_image(x=Fraction(p["xmin"]),
+        y=Fraction(p["ymax"]),
+        dx=dx,
+        dy=dy,
         width=p["width"],
         height=p["height"],
         palette=palette,
@@ -146,25 +164,28 @@ def generate_image_wmts_tile(p: dict, check: callable = None) -> bytes:
 
     palette = palettes(p["iterate_max"])[p["style"]]
 
-    tile_range = TILE_BASERANGE / (2 ** p["zoomlevel"])
+    tile_range = Fraction(TILE_BASERANGE) / 2 ** p["zoomlevel"]
+    pixelsize = float(tile_range / TILE_SIZE)
+    # center of the square of tiles
+    column, row = (v // REFERENCE_TILES * REFERENCE_TILES + REFERENCE_TILES // 2 for v in (p["x_row"], p["y_row"]))
 
     accepted_args = formulas[p["fractal"]]().get_parameters().keys()
     # returns something like ('iterate_max', 'c')
     p2 = filter_dict(p, accepted_args)
-    formula = formulas[p["fractal"]](**p2).calc_fractal
+    formula = formulas[p["fractal"]](**p2)
 
-    # calculate rendering parameters i.e. min-max coordinates
-    img = render_image(xmin=p["x_row"] * tile_range,
-        xmax=(p["x_row"] + 1) * tile_range,
-        ymin=(-p["y_row"] - 1) * tile_range,
-        ymax=-p["y_row"] * tile_range,
+    img = render_image(x=p["x_row"] * tile_range,
+        y=-p["y_row"] * tile_range,
+        dx=pixelsize,
+        dy=pixelsize,
         width=TILE_SIZE,
         height=TILE_SIZE,
         palette=palette,
         formula=formula,
         iterate_max=p["iterate_max"],
         check=check,
-        smooth=p["style"] in smooth_styles)
+        smooth=p["style"] in smooth_styles,
+        reference=(column * tile_range, -row * tile_range))
 
     return image2png(img)
 
@@ -191,13 +212,12 @@ def generate_image_using_center_point(p: dict) -> Image.Image:
     accepted_args = formulas[p["fractal"]]().get_parameters().keys()
     # returns something like ('iterate_max', 'c')
     p2 = filter_dict(p, accepted_args)
-    formula = formulas[p["fractal"]](**p2).calc_fractal
+    formula = formulas[p["fractal"]](**p2)
 
-    # calculate rendering parameters i.e. min-max coordinates
-    return render_image(xmin=p["center"].real - xrange / 2,
-                        xmax=p["center"].real + xrange / 2,
-                        ymin=p["center"].imag - yrange / 2,
-                        ymax=p["center"].imag + yrange / 2,
+    return render_image(x=Fraction(p["center"].real) - Fraction(xrange) / 2,
+                        y=Fraction(p["center"].imag) + Fraction(yrange) / 2,
+                        dx=xrange / p["width"],
+                        dy=yrange / p["height"],
                         width=p["width"],
                         height=p["height"],
                         palette=palette,

@@ -4,6 +4,8 @@ import threading
 
 import numpy as np
 
+from fraktal.functions import Perturbation
+
 try:
     import pyopencl as cl
 except ImportError:
@@ -89,6 +91,9 @@ __kernel void escape_time(__global double2 const *q, __global result *output,
 """
 
 
+KERNELS = {"escape_time": KERNEL, "perturbation": Perturbation.KERNEL}
+
+
 def get_driver_hint() -> str:
     """Explain how to get an OpenCL device."""
     # Mesa hides its devices and double precision unless these variables are set
@@ -134,12 +139,13 @@ class OpenCL(object):
         self.programs = {}
         self.lock = threading.Lock()
 
-    def get_kernel(self, options: tuple):
+    def get_kernel(self, name: str, options: tuple):
+        key = (name, options)
         with self.lock:
-            if options not in self.programs:
-                self.programs[options] = cl.Program(self.ctx, KERNEL).build(list(options))
+            if key not in self.programs:
+                self.programs[key] = cl.Program(self.ctx, KERNELS[name]).build(list(options))
         # kernels store their arguments, so threads must not share them
-        return cl.Kernel(self.programs[options], "escape_time")
+        return cl.Kernel(self.programs[key], name)
 
 
 _opencl = None
@@ -195,16 +201,21 @@ class Mandelbrot(object):
     # the function check is called repeatedly, it may raise an exception to stop the calculation
     def calc_fractal_opencl(self, q: np.ndarray, check: callable = None, smooth: bool = False) -> np.ndarray:
         """opencl implementation"""
+        return self._run_kernel("escape_time", q, [np.complex128(self.c)], check, smooth)
+
+    def _run_kernel(self, name: str, q: np.ndarray, args: list, check: callable, smooth: bool) -> np.ndarray:
         opencl = get_opencl()
         ctx, queue = opencl.ctx, opencl.queue
         output = np.empty(q.shape, dtype=np.float64 if smooth else np.uint32)
         mf = cl.mem_flags
         q_opencl = cl.Buffer(ctx, mf.READ_ONLY | mf.COPY_HOST_PTR, hostbuf=q)
         output_opencl = cl.Buffer(ctx, mf.WRITE_ONLY, output.nbytes)
+        args = [cl.Buffer(ctx, mf.READ_ONLY | mf.COPY_HOST_PTR, hostbuf=a) if isinstance(a, np.ndarray) else a
+                for a in args]
 
-        kernel = opencl.get_kernel(("-DJULIA=%d" % self.julia, "-DSQUARINGS=%d" % self.squarings,
-                                    "-DSMOOTH=%d" % smooth))
-        kernel.set_args(q_opencl, output_opencl, np.uint32(self.iterate_max), np.complex128(self.c))
+        kernel = opencl.get_kernel(name, ("-DJULIA=%d" % self.julia, "-DSQUARINGS=%d" % self.squarings,
+                                          "-DSMOOTH=%d" % smooth))
+        kernel.set_args(q_opencl, output_opencl, np.uint32(self.iterate_max), *args)
         # a running kernel can not be stopped, so calculate in parts. Small parts are only worth it if they are slow
         size = 65536 if self.iterate_max <= 2560 else 4096
         for start in range(0, q.size, size):
@@ -263,6 +274,19 @@ class Mandelbrot(object):
         if get_backend() == "opencl":
             return self.calc_fractal_opencl(q, check, smooth)
         return self.calc_fractal_numpy(q, check, smooth)
+
+    # same as calc_fractal for deep zoom levels, the points are reference + dq
+    # reference: real and imaginary part as Fraction
+    # bits: precision of the reference, should be some more than needed for the distance of two points
+    def calc_perturbation(self, dq: np.ndarray, reference: tuple, bits: int, check: callable = None,
+                          smooth: bool = False) -> np.ndarray:
+        ref = Perturbation.get_reference(reference, self.c if self.julia else None, self.squarings,
+                                         bits, self.iterate_max, check)
+        if get_backend() == "opencl":
+            args = [np.complex128(ref.point), ref.orbit, np.uint32(ref.first_end),
+                    np.uint32(ref.critical_start), np.uint32(ref.critical_end)]
+            return self._run_kernel("perturbation", dq, args, check, smooth)
+        return Perturbation.calc_numpy(dq, ref, self.julia, self.squarings, self.iterate_max, check, smooth)
 
 
 class Julia(Mandelbrot):
