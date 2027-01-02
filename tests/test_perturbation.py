@@ -89,6 +89,25 @@ def test_exact_values(monkeypatch, fractal, zoom, method):
     assert (result != expected).mean() < 0.03
 
 
+@pytest.mark.parametrize('method', [pytest.param('opencl', marks=needs_opencl), 'numpy'])
+def test_small_copy_of_the_set(monkeypatch, method):
+    """Orbits next to a small copy are almost periodic, but only the ones inside of it never escape."""
+    monkeypatch.setattr('fraktal.functions.Fractal._backend', method)
+    zoom = 95
+    x = Fraction("-0.774672446935673853477457390052888016")
+    y = Fraction("0.137429292340914607416330396122916031")
+    formula = create_formula("mandelbrot")
+    size = Fraction(1, 2 ** (7 + zoom))
+    offsets = np.arange(-240, 240, 30)
+    expected = np.array([escape_time(formula, int((x + int(i) * size) * 2 ** BITS), int((y + int(j) * size) * 2 ** BITS))
+                         for j in offsets for i in offsets])
+    assert 0 < (expected == ITERATE_MAX - 1).mean() < 0.1
+
+    dq = np.ravel((offsets - 500) * float(size) + 1j * ((offsets + 300) * float(size))[:, np.newaxis])
+    result = formula.calc_perturbation(dq, (x + 500 * size, y - 300 * size), zoom + 71)
+    assert (result != expected).mean() < 0.02
+
+
 @needs_opencl
 @pytest.mark.parametrize('fractal', list(formulas))
 def test_same_values_as_normal_formula(fractal):

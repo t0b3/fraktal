@@ -85,8 +85,14 @@ __kernel void perturbation(__global double2 const *dq, __global result *output, 
             break;
         }
         // same value again and the difference does not grow: the orbit is periodic and never escapes
+#if JULIA
         if (z.x == old_z.x && z.y == old_z.y && d.x*d.x + d.y*d.y <= old_d.x*old_d.x + old_d.y*old_d.y)
             break;
+#else
+        // next to small copies of the set the difference may become smaller for a while, so it has to be equal
+        if (z.x == old_z.x && z.y == old_z.y && d.x == old_d.x && d.y == old_d.y)
+            break;
+#endif
         if (curiter == next_update) {
             old_d = d;
             old_z = z;
@@ -179,7 +185,7 @@ def calc_numpy(dq: np.ndarray, reference: Reference, julia: bool, squarings: int
     dc = np.zeros_like(dq) if julia else dq
     m = np.zeros(dq.shape, np.int64)
     end = np.full(dq.shape, reference.first_end)
-    old_d2, old_z = d.real * d.real + d.imag * d.imag, np.zeros_like(dq)
+    old_d, old_z = d, np.zeros_like(dq)
     next_update = 8
     with np.errstate(over='ignore', invalid='ignore'):
         for k in range(iterate_max):
@@ -201,9 +207,11 @@ def calc_numpy(dq: np.ndarray, reference: Reference, julia: bool, squarings: int
             else:
                 T[index[~inside]] = k
             d2 = d.real * d.real + d.imag * d.imag
-            active = inside & ((z != old_z) | (d2 > old_d2))
+            # see the comments of the kernel
+            grows = d2 > old_d.real * old_d.real + old_d.imag * old_d.imag if julia else d != old_d
+            active = inside & ((z != old_z) | grows)
             if k == next_update:
-                old_d2, old_z = d2, z
+                old_d, old_z = d, z
                 next_update *= 2
             rebase = (m == end) | (r2 < d2)
             if rebase.any():
@@ -212,5 +220,5 @@ def calc_numpy(dq: np.ndarray, reference: Reference, julia: bool, squarings: int
                 end = np.where(rebase, reference.critical_end, end)
             if not active.all():
                 index, d, dc, m, end = index[active], d[active], dc[active], m[active], end[active]
-                old_d2, old_z = old_d2[active], old_z[active]
+                old_d, old_z = old_d[active], old_z[active]
     return T
