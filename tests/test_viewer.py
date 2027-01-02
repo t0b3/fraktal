@@ -2,6 +2,7 @@
 import os
 import threading
 import time
+from fractions import Fraction
 
 import pytest
 from werkzeug.serving import make_server
@@ -131,8 +132,10 @@ def test_back_and_forward(open_page):
 
 
 def test_unknown_names_and_deep_zoom_in_links(open_page):
-    page = open_page('?formula=nope&style=nope&zoom=99')
-    assert 'zoom=45&formula=mandelbrot&style=default' in page.url
+    page = open_page('?formula=nope&style=nope&zoom=999&x=1e999&y=abc')
+    # the map ends at x = 14
+    assert '?x=13.99999' in page.url
+    assert '&y=0&zoom=300&formula=mandelbrot&style=default' in page.url
 
 
 def test_long_press(open_page):
@@ -235,3 +238,69 @@ def test_deepest_zoom(open_page):
         return new Set(new Uint32Array(data.buffer)).size;
     }""")
     assert colors > 100
+
+
+# small copy of the set at level 95, see test_perturbation.py
+COPY_X = "-0.774672446935673853477457390052888016"
+COPY_Y = "0.137429292340914607416330396122916031"
+COPY_ZOOM = 95
+
+
+def test_positions(open_page):
+    page = open_page()
+    # parse and format again
+    for text, zoom, expected in [("0", 0, "0"), ("-0.5", 0, "-0.5"), (".25", 3, "0.25"), ("1e-7", 30, "0.0000001"),
+                                 ("-1.5E1", 0, "-15"), ("0.123456789", 0, "0.12346"), ("-0.000001", 0, "0"),
+                                 (COPY_X, 300, COPY_X), ("-0.99999999", 0, "-1")]:
+        assert page.evaluate("([text, zoom]) => formatPosition(parsePosition(text), zoom)", [text, zoom]) == expected
+    for text in ["", "-", ".", "abc", "1,5", "0x10", "NaN", "1e"]:
+        assert page.evaluate("text => parsePosition(text) === undefined", text)
+    # numbers are converted exactly
+    for number in [0, 1, -0.1, 14, 2.0 ** -300, -1.2345e-80, 0.7746724469356738]:
+        assert page.evaluate("number => positionToNumber(numberToPosition(number))", number) == number
+
+
+@pytest.mark.parametrize('zoom', [0, 5, 44, 60, COPY_ZOOM, 300])
+def test_addresses_of_tiles_are_exact(open_page, zoom):
+    requests = []
+    page = open_page()
+    page.on('request', lambda request: requests.append(request.url))
+    page.goto(page.url.split('?')[0] + '?x=%s&y=%s&zoom=%d' % (COPY_X, COPY_Y, zoom))
+    page.evaluate(PAINTED)
+    tiles = {tuple(int(v) for v in request.split('.png')[0].split('/')[-3:])
+             for request in requests if '/wmts/' in request}
+    tile_size = Fraction(2, 2 ** zoom)
+    center = (zoom, Fraction(COPY_X) // tile_size, -Fraction(COPY_Y) // tile_size)
+    assert center in tiles
+    assert all(z == zoom and abs(x - center[1]) < 4 and abs(y - center[2]) < 4 for z, x, y in tiles)
+
+
+def test_dive(open_page):
+    """Zoom by the mouse wheel over so many levels that the origin needs to move."""
+    page = open_page('?x=%s&y=%s&zoom=20' % (COPY_X[:10], COPY_Y[:10]))
+    origin = page.evaluate("String(originX)")
+    place = "([x, y]) => map.getPixelFromCoordinate(" \
+            "[parsePosition(x) - originX, parsePosition(y) - originY].map(positionToNumber))"
+    # start a bit away from the place
+    page.mouse.move(250, 300)
+    page.mouse.down()
+    page.mouse.move(300, 250, steps=5)
+    page.wait_for_timeout(200)
+    page.mouse.up()
+    for zoom in range(21, 61):
+        x, y = page.evaluate(place, [COPY_X, COPY_Y])
+        assert 0 < x < 500 and 0 < y < 600
+        page.mouse.move(x, y)
+        page.mouse.wheel(0, -120)
+        page.wait_for_function("zoom => location.href.includes('zoom=' + zoom + '&')", arg=zoom)
+    assert page.evaluate("String(originX)") != origin
+    assert_picture_fits_address(page, open_page)
+    address = page.url
+    page.go_back()
+    page.go_forward()
+    assert page.url == address
+    assert_picture_fits_address(page, open_page)
+
+    # the home button shows everything again
+    page.click('.ol-zoom-extent button')
+    page.wait_for_function("() => location.href.includes('x=0&y=0&zoom=0&')")

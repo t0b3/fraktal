@@ -1,5 +1,5 @@
-// OpenLayers can not store the position of deeper zoom levels, keep in sync with service.py
-const MAX_ZOOM = 45;
+// keep in sync with service.py
+const MAX_ZOOM = 300;
 const RESOLUTIONS = [];
 for (let zoom = 0; zoom <= MAX_ZOOM; zoom++) {
   RESOLUTIONS.push(2**(-7 - zoom));
@@ -11,8 +11,9 @@ const PROJECTION = new ol.proj.Projection({code:'0',units:'meters',extent:EXTENT
 PROJECTION.setExtent(EXTENT);
 // const PROJECTION = null;
 
-const CENTER_X = 0;
-const CENTER_Y = 0;
+const TILE_SIZE = 256;
+// move the origin if the center of the map is more pixels away, double precision can distinguish 2^53
+const MAX_ORIGIN_DISTANCE = 2**30;
 const INITIAL_ZOOM = 0;
 
 // value of TileState.ERROR of OpenLayers, which is not part of the bundle
@@ -25,8 +26,12 @@ const IMAGE_VERSION = 3;
 const LONG_PRESS_DELAY = 500;
 const LONG_PRESS_TOLERANCE = 10;
 
-var mapX = CENTER_X;
-var mapY = CENTER_Y;
+// exact position (see position.js) of the point with the coordinates [0, 0] of OpenLayers
+var originX = 0n;
+var originY = 0n;
+// exact position of the center of the map
+var mapX = 0n;
+var mapY = 0n;
 var mapZoom = INITIAL_ZOOM;
 var mapLayer = "mandelbrot";
 var mapStyle = "default";
@@ -88,21 +93,10 @@ ol.control.ScaleLine.prototype.updateElement_ = function () {
   let nominalCount = minWidth * pointResolution;
   nominalCount *= 1.1; // compensate rounding issue;
   let suffix;
-  if (nominalCount < 1e-12) {
-    suffix = ' &centerdot; 10<sup>-15</sup>';
-    pointResolution *= 1e15;
-  } else if (nominalCount < 1e-9) {
-    suffix = ' &centerdot; 10<sup>-12</sup>';
-    pointResolution *= 1e12;
-  } else if (nominalCount < 1e-6) {
-    suffix = ' &centerdot; 10<sup>-9</sup>';
-    pointResolution *= 1e9;
-  } else if (nominalCount < 0.001) {
-    suffix = ' &centerdot; 10<sup>-6</sup>';
-    pointResolution *= 1000000;
-  } else if (nominalCount < 1) {
-    suffix = ' &centerdot; 10<sup>-3</sup>';
-    pointResolution *= 1000;
+  if (nominalCount < 1) {
+    const exponent = 3 * Math.ceil(-Math.log10(nominalCount) / 3);
+    suffix = ' &centerdot; 10<sup>-' + exponent + '</sup>';
+    pointResolution *= 10 ** exponent;
   } else if (nominalCount < 1000) {
     suffix = '';
   } else {
@@ -232,47 +226,107 @@ function updateSource() {
 function createSource() {
   // the address contains the constant only if needed, so all other tiles stay in the browser cache
   const hasConstant = FORMULAS_WITH_CONSTANT.includes(mapLayer) && mapCX !== undefined && mapCY !== undefined;
-  const constant = hasConstant ? "/{CX}/{CY}" : "";
+  const constant = hasConstant ? `/${mapCX}/${mapCY}` : "";
+  const address = `/wmts/${mapLayer}/${mapStyle}${constant}`;
 
-  return new ol.source.WMTS({
-    url: "/wmts/{Formula}/{Palette}" + constant + "/{TileMatrix}/{TileCol}/{TileRow}.png?v=" + IMAGE_VERSION,
-    tileGrid: new ol.tilegrid.WMTS({
-      origin: [CENTER_X,CENTER_Y],
+  // for each zoom level: column and row of the tile which contains the origin. The numbers may be very large
+  const firstTiles = RESOLUTIONS.map((_, zoom) => {
+    const shift = BigInt(POSITION_BITS + 1 - zoom);
+    return {column: originX >> shift, row: -originY >> shift, size: 1n << shift};
+  });
+
+  return new ol.source.TileImage({
+    projection: PROJECTION,
+    tileGrid: new ol.tilegrid.TileGrid({
+      // upper left corner of these tiles
+      origins: firstTiles.map(tile => [
+        positionToNumber(tile.column * tile.size - originX),
+        positionToNumber(-tile.row * tile.size - originY)
+      ]),
       resolutions: RESOLUTIONS,
-      matrixIds: RESOLUTIONS.map((_, i) => i)
+      tileSize: TILE_SIZE
     }),
-    layer: mapLayer,
-    style: mapStyle,
-    // OpenLayers caches tiles by dimensions only, so they need to contain everything that changes the image
-    dimensions: {
-      'Formula': mapLayer,
-      'Palette': mapStyle,
-      ...(hasConstant && {'CX': mapCX, 'CY': mapCY})
+    tileUrlFunction: ([zoom, x, y]) => {
+      const column = firstTiles[zoom].column + BigInt(x);
+      const row = firstTiles[zoom].row + BigInt(y);
+      return `${address}/${zoom}/${column}/${row}.png?v=${IMAGE_VERSION}`;
     },
-    format: 'image/png',
     attributions: '<a target="new" href="https://github.com/t0b3/fraktal">fraktal</a>',
-    requestEncoding: "REST",
     tileLoadFunction: loadTile
   });
 }
 
+// extent of the map relative to the origin
+function getExtent() {
+  const x = positionToNumber(originX);
+  const y = positionToNumber(originY);
+  return [EXTENT[0] - x, EXTENT[1] - y, EXTENT[2] - x, EXTENT[3] - y];
+}
+
+// create a view with the origin as center
+function createView() {
+  return new ol.View({
+    center: [0, 0],
+    zoom: mapZoom,
+    projection: PROJECTION,
+    maxResolution: MAX_RESOLUTION,
+    extent: getExtent(),
+    maxZoom: MAX_ZOOM,
+    constrainResolution: true
+  });
+}
+
+// convert coordinates of OpenLayers to an exact position
+function getPosition(coordinate) {
+  return [originX + numberToPosition(coordinate[0]), originY + numberToPosition(coordinate[1])];
+}
+
+// show only the first and the last digits of long numbers
+function shorten(text) {
+  return text.length > 24 ? text.slice(0, 12) + "…" + text.slice(-8) : text;
+}
+
+// use the center of the map as new origin
+function moveOrigin() {
+  originX = mapX;
+  originY = mapY;
+  updateSource();
+  map.setView(createView());
+  // otherwise OpenLayers converts pixels with the old origin until the next frame
+  map.renderSync();
+}
+
+// move the origin if double precision is not exact enough any more
+function checkOrigin() {
+  const view = map.getView();
+  // there is another check as soon as the map stands still
+  if (view.getAnimating() || view.getInteracting()) {
+    return;
+  }
+  const center = view.getCenter();
+  if (Math.max(...center.map(Math.abs)) / view.getResolution() > MAX_ORIGIN_DISTANCE) {
+    [mapX, mapY] = getPosition(center);
+    moveOrigin();
+  }
+}
+
 // TODO: read & build layers list and their params dynamically
 function initializeMap() {
+  originX = mapX;
+  originY = mapY;
 
   wmtsLayer = new ol.layer.Tile({source: createSource()});
+
+  const homeControl = new ol.control.ZoomToExtent({
+    label: '',
+  });
+  // the extent is relative to the origin, so the one of the control does not fit
+  homeControl.handleZoomToExtent = () => map.getView().fit(getExtent());
 
   map = new ol.Map({
     target: 'map',
     layers: [wmtsLayer],
-    view: new ol.View({
-      center: [mapX, mapY],
-      zoom: mapZoom,
-      projection: PROJECTION,
-      maxResolution: MAX_RESOLUTION,
-      extent: EXTENT,
-      maxZoom: MAX_ZOOM,
-      constrainResolution: true
-    }),
+    view: createView(),
     controls: ol.control
       .defaults.defaults({
         // rotate: false,
@@ -281,14 +335,12 @@ function initializeMap() {
         }
       })
       .extend([
-        new ol.control.ZoomToExtent({
-          label: '',
-          // extent: EXTENT
-        })
+        homeControl
       ])
       .extend([
         new ol.control.MousePosition({
-          coordinateFormat: ol.coordinate.createStringXY(16),
+          coordinateFormat: coordinate => getPosition(coordinate)
+            .map(position => shorten(formatPosition(position, Math.round(map.getView().getZoom())))).join(", "),
           // projection: PROJECTION,
           className: 'custom-mouse-position',
           target: document.getElementById('mouse-position'),
@@ -337,12 +389,14 @@ function initializeMap() {
   map.on("moveend", function(event) {
     abortHiddenTiles();
     updateURL();
+    // not within this event, because it is sent while OpenLayers draws a frame
+    setTimeout(checkOrigin);
   });
 }
 
 // use a point of the map as constant for the Julia formulas
 function setConstant(coordinate) {
-  [mapCX, mapCY] = coordinate;
+  [mapCX, mapCY] = getPosition(coordinate).map(positionToNumber);
   if (FORMULAS_WITH_CONSTANT.includes(mapLayer)) {
     updateSource();
   }
@@ -431,15 +485,15 @@ function handleStylesTitleClick() {
  * Read the URL search params and set the variables according to them.
  * This makes it possible to share the link to a specific view.
  * Possible params:
- * - mapX {Number} the X Coordinate of the map center
- * - mapY {Number} the YCoordinate of the map center
+ * - x {BigInt} the exact position of the map center, as decimal number with any number of digits
+ * - y {BigInt}
  * - zoom {Number} the zoom level of the map
  */
 function readURL() {
   const searchParams = new URLSearchParams(location.search);
 
-  mapX = CENTER_X;
-  mapY = CENTER_Y;
+  mapX = 0n;
+  mapY = 0n;
   mapZoom = INITIAL_ZOOM;
   mapCX = undefined;
   mapCY = undefined;
@@ -447,17 +501,11 @@ function readURL() {
   mapStyle = "default";
 
   if (searchParams.has("x")) {
-    const x = parseFloat(searchParams.get("x"));
-    if (!Number.isNaN(x)) {
-      mapX = x;
-    }
+    mapX = clampPosition(parsePosition(searchParams.get("x")) ?? mapX, EXTENT[0], EXTENT[2]);
   }
 
   if (searchParams.has("y")) {
-    const y = parseFloat(searchParams.get("y"));
-    if (!Number.isNaN(y)) {
-      mapY = y;
-    }
+    mapY = clampPosition(parsePosition(searchParams.get("y")) ?? mapY, EXTENT[1], EXTENT[3]);
   }
 
   if (searchParams.has("zoom")) {
@@ -502,14 +550,8 @@ function readURL() {
 function restoreURL() {
   readURL();
   markActiveRows();
-  updateSource();
-
-  const view = map.getView();
-  view.cancelAnimations();
-  // setting the zoom may move the center, so keep the values of the URL
-  const center = [mapX, mapY];
-  view.setZoom(mapZoom);
-  view.setCenter(center);
+  map.getView().cancelAnimations();
+  moveOrigin();
 }
 
 /**
@@ -521,12 +563,12 @@ function updateURL(replace = false) {
 
   const searchParams = new URLSearchParams();
 
-  mapX = map.getView().getCenter()[0];
-  mapY = map.getView().getCenter()[1];
-  mapZoom = map.getView().getZoom();
+  [mapX, mapY] = getPosition(map.getView().getCenter());
+  // whole levels are used, but OpenLayers calculates them with rounding errors like 51.00000000000001
+  mapZoom = Math.round(map.getView().getZoom());
 
-  searchParams.set("x", mapX);
-  searchParams.set("y", mapY);
+  searchParams.set("x", formatPosition(mapX, mapZoom));
+  searchParams.set("y", formatPosition(mapY, mapZoom));
   if (mapZoom != undefined) {
     searchParams.set("zoom", mapZoom);
   }

@@ -9,7 +9,7 @@ browser, so you can pan, zoom and share your favourite places.
 ![Details of the Mandelbrot set](https://raw.githubusercontent.com/t0b3/fraktal/main/doc/mandelbrot.png)
 
 - Four formulas and three color styles
-- Zoom up to level 45, that is a factor of about 3·10<sup>13</sup>
+- Zoom up to level 300, that is a factor of about 10<sup>90</sup>
 - Choose the constant of the Julia formulas by a click into the map
 - Works on computers and phones
 
@@ -89,7 +89,7 @@ anything else:
 
 Styles are `default` (one stripe for each iteration), `rainbow` and `gradient_pink`
 (both with continuous colors). Tiles have 256 x 256 pixels.
-The deepest zoom level is 45, because the viewer can not store more exact positions.
+The deepest zoom level is 300.
 WMS images may have up to 2048 x 2048 pixels and the size of the pixels of level 40.
 
 ## Development
@@ -109,7 +109,8 @@ if neither the browser of Playwright nor Chrome is installed.
   levels, `Palette.py`: styles
 - `fraktal/Drawing.py`: turns coordinates into images
 - `fraktal/service.py`: checks requests, limits and cache
-- `fraktal/server.py`: web server, `fraktal/app/`: viewer
+- `fraktal/server.py`: web server, `fraktal/app/`: viewer, `position.js`: exact positions
+  for deep zoom levels
 
 `fraktal/app/assets/js/ol.js` is the unmodified file `dist/ol.js` of the npm package
 `ol@10.11.0`, `fraktal/app/assets/css/ol.css` is its minified `ol.css`. To update them:

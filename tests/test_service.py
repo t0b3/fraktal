@@ -46,8 +46,8 @@ def test_static_files(client, path, status):
 
 
 def test_zoom_limit(client):
-    assert client.get('/wmts/mandelbrot/default/45/0/0.png').status_code == 200
-    assert client.get('/wmts/mandelbrot/default/46/0/0.png').status_code == 404
+    assert client.get('/wmts/mandelbrot/default/300/0/0.png').status_code == 200
+    assert client.get('/wmts/mandelbrot/default/301/0/0.png').status_code == 404
 
 
 def test_constant_is_used_for_julia_only():

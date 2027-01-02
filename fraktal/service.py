@@ -12,7 +12,7 @@ from fraktal.functions.Fractal import formulas
 from fraktal.functions.Palette import palettes
 
 # deepest zoom level of the tiles, keep in sync with script.js
-MAX_ZOOM = 45
+MAX_ZOOM = 300
 # the same for WMS images, the numbers of their BBOX are less exact than the address of a tile
 MAX_MAP_ZOOM = 40
 # longest side of a WMS image in pixels
@@ -68,7 +68,7 @@ cache = create_cache()
 
 
 def _int(value: str, name: str) -> int:
-    if not re.fullmatch(r'-?[0-9]{1,18}', value):
+    if not re.fullmatch(r'-?[0-9]{1,100}', value):
         raise RequestError(name + " is not a valid integer")
     return int(value)
 
